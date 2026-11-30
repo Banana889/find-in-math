@@ -1,0 +1,44 @@
+{
+  "name": "find-in-math",
+  "version": "0.1.0",
+  "description": "Search for symbols only inside LaTeX and Markdown math, with exact source jumps.",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "test": "node --test",
+    "build": "esbuild src/extension.mjs --bundle --platform=node --target=node18 --format=cjs --external:vscode --legal-comments=linked --outfile=dist/extension.cjs",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "pretest": "npm run build"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@unified-latex/unified-latex-util-parse": "1.8.4",
+    "micromark": "4.0.3",
+    "micromark-extension-math": "3.1.0"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2"
+  },
+  "displayName": "Find in Math",
+  "publisher": "nxc-local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "findInMath.currentFile",
+        "title": "Find in Math: Current File"
+      },
+      {
+        "command": "findInMath.workspace",
+        "title": "Find in Math: Workspace"
+      }
+    ]
+  }
+}
