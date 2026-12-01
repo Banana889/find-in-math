@@ -82,18 +82,15 @@ summary {
   display: flex;
   align-items: center;
   gap: 5px;
-  position: sticky;
-  top: 0;
-  z-index: 1;
   background: var(--vscode-sideBar-background);
   cursor: pointer;
-  padding: 0 8px;
+  padding: 0 8px 0 calc(8px + var(--depth, 0) * 12px);
 }
 summary::before { content: '›'; flex: none; font-size: 17px; line-height: 1; }
 details[open] > summary::before { transform: rotate(90deg); }
 summary span { overflow: hidden; text-overflow: ellipsis; }
+.folder-name { font-weight: 500; flex: 0 1 auto; }
 .file-name { flex: 0 1 auto; }
-.directory { color: var(--vscode-descriptionForeground); flex: 1; }
 .count {
   margin-left: auto;
   flex: none;
@@ -113,7 +110,7 @@ summary span { overflow: hidden; text-overflow: ellipsis; }
   flex: 1;
   min-width: 0;
   border: 0;
-  padding: 0 8px 0 22px;
+  padding: 0 8px 0 calc(14px + var(--depth, 1) * 12px);
 }
 .replace-one {
   display: none;

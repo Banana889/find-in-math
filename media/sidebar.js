@@ -287,51 +287,87 @@ window.addEventListener('message', ({ data }) => {
   currentResultId = data.id;
   status.textContent = data.rows.length
     ? `${data.status} in ${new Set(data.rows.map(({ file }) => file)).size} file(s)` : data.status;
-  const fragment = document.createDocumentFragment();
-  const files = new Map();
+  const root = { dirs: new Map(), files: new Map(), count: 0 };
   data.rows.forEach((entry, index) => {
-    const { file, before, symbol, after, description } = entry;
-    if (!files.has(file)) {
-      const group = document.createElement('details');
-      group.open = true;
+    const parts = entry.file.split(/[\\/]/);
+    const fileName = parts.pop();
+    let node = root;
+    node.count++;
+    for (const dir of parts) {
+      let child = node.dirs.get(dir);
+      if (!child) node.dirs.set(dir, (child = { dirs: new Map(), files: new Map(), count: 0 }));
+      child.count++;
+      node = child;
+    }
+    let fileGroup = node.files.get(fileName);
+    if (!fileGroup) node.files.set(fileName, (fileGroup = { file: entry.file, entries: [] }));
+    fileGroup.entries.push({ entry, index });
+  });
+
+  function renderNode(node, depth) {
+    const frag = document.createDocumentFragment();
+    for (const [dirName, child] of node.dirs) {
+      const folder = document.createElement('details');
+      folder.className = 'folder';
+      folder.open = true;
       const heading = document.createElement('summary');
-      const split = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+      heading.className = 'folder-summary';
+      heading.style.setProperty('--depth', String(depth));
+      heading.title = dirName;
       const name = document.createElement('span');
-      name.className = 'file-name';
-      name.textContent = file.slice(split + 1);
-      const directory = document.createElement('span');
-      directory.className = 'directory';
-      directory.textContent = split < 0 ? '' : file.slice(0, split);
+      name.className = 'folder-name';
+      name.textContent = dirName;
       const count = document.createElement('span');
       count.className = 'count';
-      heading.title = file;
-      heading.append(name, directory, count);
-      group.append(heading);
-      files.set(file, { group, count, matches: 0 });
-      fragment.append(group);
+      count.textContent = String(child.count);
+      heading.append(name, count);
+      folder.append(heading, renderNode(child, depth + 1));
+      frag.append(folder);
     }
-    const wrapper = document.createElement('div');
-    wrapper.className = 'result-row';
-    const row = document.createElement('button');
-    row.className = 'result';
-    row.dataset.index = String(index);
-    row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
-    const hit = document.createElement('mark');
-    hit.textContent = symbol;
-    row.append(before, hit, after);
-    const replaceBtn = document.createElement('button');
-    replaceBtn.type = 'button';
-    replaceBtn.className = 'replace-one';
-    replaceBtn.dataset.index = String(index);
-    replaceBtn.title = 'Replace';
-    replaceBtn.setAttribute('aria-label', `Replace match at ${description}`);
-    replaceBtn.textContent = '⇄';
-    wrapper.append(row, replaceBtn);
-    const item = files.get(file);
-    item.group.append(wrapper);
-    item.count.textContent = ++item.matches;
-  });
-  results.replaceChildren(fragment);
+    for (const [fileName, { file, entries }] of node.files) {
+      const group = document.createElement('details');
+      group.className = 'file';
+      group.open = true;
+      const heading = document.createElement('summary');
+      heading.className = 'file-summary';
+      heading.style.setProperty('--depth', String(depth));
+      heading.title = file;
+      const name = document.createElement('span');
+      name.className = 'file-name';
+      name.textContent = fileName;
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = String(entries.length);
+      heading.append(name, count);
+      group.append(heading);
+      for (const { entry, index } of entries) {
+        const { before, symbol, after, description } = entry;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'result-row';
+        const row = document.createElement('button');
+        row.className = 'result';
+        row.style.setProperty('--depth', String(depth + 1));
+        row.dataset.index = String(index);
+        row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
+        const hit = document.createElement('mark');
+        hit.textContent = symbol;
+        row.append(before, hit, after);
+        const replaceBtn = document.createElement('button');
+        replaceBtn.type = 'button';
+        replaceBtn.className = 'replace-one';
+        replaceBtn.dataset.index = String(index);
+        replaceBtn.title = 'Replace';
+        replaceBtn.setAttribute('aria-label', `Replace match at ${description}`);
+        replaceBtn.textContent = '⇄';
+        wrapper.append(row, replaceBtn);
+        group.append(wrapper);
+      }
+      frag.append(group);
+    }
+    return frag;
+  }
+
+  results.replaceChildren(renderNode(root, 0));
 });
 
 vscode.postMessage({ type: 'ready' });
