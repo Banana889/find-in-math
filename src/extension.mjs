@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix as posixPath } from 'node:path';
 import * as vscode from 'vscode';
 import { registerSidebar } from './sidebar.mjs';
 
@@ -138,7 +139,61 @@ async function previewMatch(hit) {
   return input ? require('./preview.cjs').renderPreview(input) : {};
 }
 
-async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false) {
+const TEX_INCLUDE_RE = /\\(?:(sub)?import\s*\{([^}]+)\}\s*\{([^}]+)\}|(?:input|include|subfile)\s*\{([^}]+)\})/g;
+const TEX_DOCCLASS_RE = /\\documentclass(?:\[[^\]]*\])?\s*\{/;
+
+function stripTexComments(source) {
+  return source.split(/\r?\n/).map((line) => {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === '\\') { i++; continue; }
+      if (line[i] === '%') return line.slice(0, i);
+    }
+    return line;
+  }).join('\n');
+}
+
+function normalizeRel(file) {
+  return posixPath.normalize(file.replace(/\\/g, '/')).replace(/^\.\//, '');
+}
+
+function buildTexGraph(texSources) {
+  const known = new Set(texSources.keys());
+  const resolveTarget = (parent, raw) => {
+    const cleaned = raw.trim().replace(/\\/g, '/');
+    if (!cleaned) return;
+    const parentDir = posixPath.dirname(parent);
+    const candidates = [];
+    if (parentDir && parentDir !== '.') candidates.push(posixPath.normalize(posixPath.join(parentDir, cleaned)));
+    candidates.push(posixPath.normalize(cleaned).replace(/^\.\//, ''));
+    for (const cand of candidates) {
+      if (known.has(cand)) return cand;
+      if (!cand.endsWith('.tex') && known.has(cand + '.tex')) return cand + '.tex';
+    }
+  };
+  const children = {};
+  const inDegree = new Map([...known].map((f) => [f, 0]));
+  for (const [file, { cleaned }] of texSources) {
+    const list = [];
+    const seen = new Set();
+    TEX_INCLUDE_RE.lastIndex = 0;
+    for (let m; (m = TEX_INCLUDE_RE.exec(cleaned));) {
+      const raw = m[4] ?? posixPath.join(m[2].trim(), m[3].trim());
+      const target = resolveTarget(file, raw);
+      if (target && target !== file && !seen.has(target)) {
+        seen.add(target);
+        list.push(target);
+        inDegree.set(target, (inDegree.get(target) ?? 0) + 1);
+      }
+    }
+    if (list.length) children[file] = list;
+  }
+  const roots = [...known]
+    .filter((f) => (inDegree.get(f) ?? 0) === 0)
+    .sort((a, b) => Number(texSources.get(b).hasDocClass) - Number(texSources.get(a).hasDocClass) || a.localeCompare(b));
+  return { children, roots };
+}
+
+async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false, texTree = false) {
   const items = [];
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
@@ -147,6 +202,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
   const { findInMath } = searchEngine();
   const needleLower = ignoreCase ? query.toLowerCase() : undefined;
   const openDocs = new Map((vscode.workspace.textDocuments ?? []).map((doc) => [doc.uri.toString(), doc]));
+  const texSources = texTree ? new Map() : undefined;
   uris.sort((a, b) => a.path.localeCompare(b.path));
   for (const uri of uris) {
     if (token.isCancellationRequested) return;
@@ -166,11 +222,15 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
         const bytes = await vscode.workspace.fs.readFile(uri);
         source = decoder.decode(bytes);
       }
+      const file = vscode.workspace.asRelativePath(uri);
+      if (texSources && format === 'latex') {
+        const cleaned = stripTexComments(source);
+        texSources.set(normalizeRel(file), { cleaned, hasDocClass: TEX_DOCCLASS_RE.test(cleaned) });
+      }
       if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
       const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
       if (!matches.length) continue;
       if (!positionAt) positionAt = createPositionAt(source);
-      const file = vscode.workspace.asRelativePath(uri);
       const fingerprint = digest(source);
       for (const { start, end, formula } of matches) {
         const pos = positionAt(start);
@@ -191,7 +251,8 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
       console.warn('[find-in-math] Could not search a document:', error?.name ?? 'Error');
     }
   }
-  if (!token.isCancellationRequested) return { items, skipped };
+  const texGraph = texSources?.size ? buildTexGraph(texSources) : undefined;
+  if (!token.isCancellationRequested) return { items, skipped, texGraph };
 }
 
 export function activate(context) {

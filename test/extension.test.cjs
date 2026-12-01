@@ -186,5 +186,14 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   assert.deepEqual(names(), ['paper.tex:1:14']);
   assert.equal(messages.at(-1).rows[0].symbol, 'k_1');
   assert.match(messages.at(-1).status, /1 result/);
+
+  docs.push(
+    document('/main.tex', 'latex', '\\documentclass{article}\n\\input{sections/b}\n% \\input{sections/c}\n\\include{sections/a}'),
+    document('/sections/a.tex', 'latex', '$k$'),
+    document('/sections/b.tex', 'latex', '$k$'),
+  );
+  await sidebar(6, { query: 'k', currentFile: false, texTree: true });
+  assert.deepEqual(messages.at(-1).texGraph.children['main.tex'], ['sections/b.tex', 'sections/a.tex']);
+  assert.equal(messages.at(-1).texGraph.roots[0], 'main.tex');
   dispose();
 });

@@ -179,6 +179,7 @@ export function registerSidebar(context, {
               typeof msg.query !== 'string' || typeof msg.ignoreHidden !== 'boolean' || typeof msg.currentFile !== 'boolean') return;
           const ignoreCase = msg.matchCase !== true;
           const wholeSymbol = msg.wholeSymbol === true;
+          const texTree = msg.texTree === true;
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
@@ -186,7 +187,7 @@ export function registerSidebar(context, {
           const active = vscode.window.activeTextEditor?.document;
           const local = msg.currentFile || !vscode.workspace.workspaceFolders?.length;
           const error = query.length > 256 ? 'Use at most 256 characters.' : '';
-          const send = (status, rows = []) => webview.postMessage({ type: 'results', id, status, rows });
+          const send = (status, rows = [], texGraph) => webview.postMessage({ type: 'results', id, status, rows, texGraph });
           options = !error && query.trim()
             ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden, ignoreCase, wholeSymbol }
             : undefined;
@@ -204,14 +205,14 @@ export function registerSidebar(context, {
           }
           const request = running = new vscode.CancellationTokenSource();
           try {
-            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined, ignoreCase, wholeSymbol);
+            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined, ignoreCase, wholeSymbol, texTree);
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
             refreshHighlights(undefined, hits);
             const rows = hits.map(({ file, before, symbol, after, description }) => ({ file, before, symbol, after, description }));
             const total = rows.length === limit ? `${limit}+ results` :
               rows.length === 1 ? '1 result' : rows.length ? `${rows.length} results` : 'No results';
-            await send(total + (result.skipped ? ` · ${result.skipped} skipped` : ''), rows);
+            await send(total + (result.skipped ? ` · ${result.skipped} skipped` : ''), rows, result.texGraph);
           } catch {
             if (!request.token.isCancellationRequested) await send('Find in Math could not finish the search.');
           } finally {
@@ -256,6 +257,7 @@ export function registerSidebar(context, {
   <div id="filters" aria-label="Search filters">
     <button id="hidden" type="button" aria-pressed="true" title="Ignore files and folders whose names start with a dot">Ignore Hidden</button>
     <button id="current" type="button" aria-pressed="false" title="Search only in the active editor">Current File</button>
+    <button id="texTree" type="button" aria-pressed="false" title="Group LaTeX results by \\input/\\include hierarchy">TeX Tree</button>
   </div>
   <div id="status" role="status"></div>
 </header>

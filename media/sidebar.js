@@ -7,6 +7,7 @@ const replaceAllBtn = document.querySelector('#replaceAll');
 const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
+  texTree: document.querySelector('#texTree'),
   matchCase: document.querySelector('#matchCase'),
   wholeSymbol: document.querySelector('#wholeSymbol'),
 };
@@ -116,6 +117,7 @@ const state = vscode.getState() ?? {};
 const options = {
   ignoreHidden: state.ignoreHidden !== false,
   currentFile: state.currentFile === true,
+  texTree: state.texTree === true,
   matchCase: state.matchCase === true,
   wholeSymbol: state.wholeSymbol === true,
 };
@@ -287,6 +289,91 @@ window.addEventListener('message', ({ data }) => {
   currentResultId = data.id;
   status.textContent = data.rows.length
     ? `${data.status} in ${new Set(data.rows.map(({ file }) => file)).size} file(s)` : data.status;
+  function createResultRow(entry, index, depth) {
+    const { before, symbol, after, description } = entry;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'result-row';
+    const row = document.createElement('button');
+    row.className = 'result';
+    row.style.setProperty('--depth', String(depth));
+    row.dataset.index = String(index);
+    row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
+    const hit = document.createElement('mark');
+    hit.textContent = symbol;
+    row.append(before, hit, after);
+    const replaceBtn = document.createElement('button');
+    replaceBtn.type = 'button';
+    replaceBtn.className = 'replace-one';
+    replaceBtn.dataset.index = String(index);
+    replaceBtn.title = 'Replace';
+    replaceBtn.setAttribute('aria-label', `Replace match at ${description}`);
+    replaceBtn.textContent = '⇄';
+    wrapper.append(row, replaceBtn);
+    return wrapper;
+  }
+
+  if (options.texTree && data.texGraph) {
+    const entriesByFile = new Map();
+    data.rows.forEach((entry, index) => {
+      const key = entry.file.replace(/\\/g, '/');
+      let list = entriesByFile.get(key);
+      if (!list) entriesByFile.set(key, (list = []));
+      list.push({ entry, index });
+    });
+    const { children = {}, roots = [] } = data.texGraph;
+    const visited = new Set();
+
+    function buildTexNode(file, depth, ancestors) {
+      if (ancestors.has(file)) return null;
+      const nextAncestors = new Set(ancestors);
+      nextAncestors.add(file);
+      const ownEntries = entriesByFile.get(file) ?? [];
+      const childNodes = [];
+      let total = ownEntries.length;
+      for (const child of children[file] ?? []) {
+        const built = buildTexNode(child, depth + 1, nextAncestors);
+        if (built) {
+          childNodes.push(built.el);
+          total += built.total;
+        }
+      }
+      if (!total) return null;
+      visited.add(file);
+      const group = document.createElement('details');
+      group.className = 'file';
+      group.open = true;
+      const heading = document.createElement('summary');
+      heading.className = 'file-summary';
+      heading.style.setProperty('--depth', String(depth));
+      heading.title = file;
+      const name = document.createElement('span');
+      name.className = 'file-name';
+      const split = file.lastIndexOf('/');
+      name.textContent = split < 0 ? file : file.slice(split + 1);
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = String(total);
+      heading.append(name, count);
+      group.append(heading);
+      for (const { entry, index } of ownEntries) group.append(createResultRow(entry, index, depth + 1));
+      for (const childEl of childNodes) group.append(childEl);
+      return { el: group, total };
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const rootFile of roots) {
+      const built = buildTexNode(rootFile, 0, new Set());
+      if (built) frag.append(built.el);
+    }
+    for (const file of entriesByFile.keys()) {
+      if (visited.has(file)) continue;
+      const built = buildTexNode(file, 0, new Set());
+      if (built) frag.append(built.el);
+    }
+    results.replaceChildren(frag);
+    return;
+  }
+
   const root = { dirs: new Map(), files: new Map(), count: 0 };
   data.rows.forEach((entry, index) => {
     const parts = entry.file.split(/[\\/]/);
@@ -340,28 +427,7 @@ window.addEventListener('message', ({ data }) => {
       count.textContent = String(entries.length);
       heading.append(name, count);
       group.append(heading);
-      for (const { entry, index } of entries) {
-        const { before, symbol, after, description } = entry;
-        const wrapper = document.createElement('div');
-        wrapper.className = 'result-row';
-        const row = document.createElement('button');
-        row.className = 'result';
-        row.style.setProperty('--depth', String(depth + 1));
-        row.dataset.index = String(index);
-        row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
-        const hit = document.createElement('mark');
-        hit.textContent = symbol;
-        row.append(before, hit, after);
-        const replaceBtn = document.createElement('button');
-        replaceBtn.type = 'button';
-        replaceBtn.className = 'replace-one';
-        replaceBtn.dataset.index = String(index);
-        replaceBtn.title = 'Replace';
-        replaceBtn.setAttribute('aria-label', `Replace match at ${description}`);
-        replaceBtn.textContent = '⇄';
-        wrapper.append(row, replaceBtn);
-        group.append(wrapper);
-      }
+      for (const { entry, index } of entries) group.append(createResultRow(entry, index, depth + 1));
       frag.append(group);
     }
     return frag;
