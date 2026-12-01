@@ -98,6 +98,38 @@ async function revealMatch(hit) {
   await vscode.window.showTextDocument(doc, { selection: hit.range, preview: true });
 }
 
+async function replaceMatch(hit, replacement) {
+  const doc = await vscode.workspace.openTextDocument(hit.uri);
+  if (digest(doc.getText()) !== hit.digest) return { changed: true };
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(hit.uri, hit.range, replacement);
+  const applied = await vscode.workspace.applyEdit(edit);
+  return { applied };
+}
+
+async function replaceAllMatches(hits, replacement) {
+  const byFile = new Map();
+  for (const hit of hits) {
+    const key = hit.uri.toString();
+    let list = byFile.get(key);
+    if (!list) byFile.set(key, (list = []));
+    list.push(hit);
+  }
+  const edit = new vscode.WorkspaceEdit();
+  for (const fileHits of byFile.values()) {
+    const doc = await vscode.workspace.openTextDocument(fileHits[0].uri);
+    if (digest(doc.getText()) !== fileHits[0].digest) return { changed: true };
+    for (const hit of fileHits) edit.replace(hit.uri, hit.range, replacement);
+  }
+  if (hits.length > 1 || byFile.size > 1) {
+    const label = `Replace ${hits.length} occurrences across ${byFile.size} file(s) with "${replacement}"?`;
+    const choice = await vscode.window.showWarningMessage(label, { modal: true }, 'Replace');
+    if (choice !== 'Replace') return { cancelled: true };
+  }
+  const applied = await vscode.workspace.applyEdit(edit);
+  return { applied, count: hits.length, files: byFile.size };
+}
+
 async function previewMatch(hit) {
   const doc = await vscode.workspace.openTextDocument(hit.uri);
   const source = doc.getText();
@@ -163,7 +195,9 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
 }
 
 export function activate(context) {
-  registerSidebar(context, { collectMatches, revealMatch, previewMatch, highlightRanges, isHidden, formatOf, limit: LIMIT });
+  registerSidebar(context, {
+    collectMatches, revealMatch, previewMatch, replaceMatch, replaceAllMatches, highlightRanges, isHidden, formatOf, limit: LIMIT,
+  });
   for (const [id, workspace] of [['findInMath.currentFile', false], ['findInMath.workspace', true]]) {
     context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
       try {

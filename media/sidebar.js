@@ -1,5 +1,9 @@
 const vscode = acquireVsCodeApi();
-const input = document.querySelector('input');
+const input = document.querySelector('#queryInput');
+const toggleReplace = document.querySelector('#toggleReplace');
+const replaceRow = document.querySelector('#replaceRow');
+const replaceInput = document.querySelector('#replaceInput');
+const replaceAllBtn = document.querySelector('#replaceAll');
 const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
@@ -115,14 +119,46 @@ const options = {
 };
 let id = 0;
 let timer;
+let replaceOpen = state.replaceOpen === true;
 input.value = state.query ?? '';
+replaceInput.value = state.replacement ?? '';
+
+function persistState() {
+  vscode.setState({ query: input.value, replacement: replaceInput.value, replaceOpen, ...options });
+}
+
+function syncReplaceUI() {
+  replaceRow.hidden = !replaceOpen;
+  toggleReplace.setAttribute('aria-expanded', String(replaceOpen));
+  results.classList.toggle('show-replace', replaceOpen);
+}
+syncReplaceUI();
+
+toggleReplace.addEventListener('click', () => {
+  replaceOpen = !replaceOpen;
+  syncReplaceUI();
+  persistState();
+  if (replaceOpen) replaceInput.focus();
+});
+
+replaceInput.addEventListener('input', persistState);
+replaceInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && currentRows.length) {
+    event.preventDefault();
+    vscode.postMessage({ type: 'replaceAll', id: currentResultId, replacement: replaceInput.value });
+  }
+});
+replaceAllBtn.addEventListener('click', () => {
+  if (!currentRows.length) return;
+  vscode.postMessage({ type: 'replaceAll', id: currentResultId, replacement: replaceInput.value });
+});
 
 function run(delay = 0) {
   clearTimeout(timer);
   hidePreview();
   const current = ++id;
   const query = input.value;
-  vscode.setState({ query, ...options });
+  persistState();
   results.replaceChildren();
   status.textContent = query.trim() ? 'Searching…' : '';
   results.scrollTop = 0;
@@ -174,6 +210,14 @@ results.addEventListener('focusout', (event) => {
   if (row) dismissSoon(row);
 });
 results.addEventListener('click', (event) => {
+  const replaceBtn = event.target instanceof Element ? event.target.closest('button.replace-one') : null;
+  if (replaceBtn) {
+    const index = Number(replaceBtn.dataset.index);
+    if (!Number.isSafeInteger(index) || !currentRows[index]) return;
+    hidePreview();
+    vscode.postMessage({ type: 'replace', id: currentResultId, index, replacement: replaceInput.value });
+    return;
+  }
   const row = rowFromEvent(event);
   if (!row) return;
   const index = Number(row.dataset.index);
@@ -219,6 +263,8 @@ window.addEventListener('message', ({ data }) => {
       files.set(file, { group, count, matches: 0 });
       fragment.append(group);
     }
+    const wrapper = document.createElement('div');
+    wrapper.className = 'result-row';
     const row = document.createElement('button');
     row.className = 'result';
     row.dataset.index = String(index);
@@ -229,8 +275,16 @@ window.addEventListener('message', ({ data }) => {
     location.textContent = description.slice(file.length + 1);
     location.className = 'location';
     row.append(location, before, hit, after);
+    const replaceBtn = document.createElement('button');
+    replaceBtn.type = 'button';
+    replaceBtn.className = 'replace-one';
+    replaceBtn.dataset.index = String(index);
+    replaceBtn.title = 'Replace';
+    replaceBtn.setAttribute('aria-label', `Replace match at ${description}`);
+    replaceBtn.textContent = '⇄';
+    wrapper.append(row, replaceBtn);
     const item = files.get(file);
-    item.group.append(row);
+    item.group.append(wrapper);
     item.count.textContent = ++item.matches;
   });
   results.replaceChildren(fragment);

@@ -2,7 +2,9 @@ import * as vscode from 'vscode';
 
 const ID = 'findInMath.sidebar';
 
-export function registerSidebar(context, { collectMatches, revealMatch, previewMatch, highlightRanges, isHidden, formatOf, limit }) {
+export function registerSidebar(context, {
+  collectMatches, revealMatch, previewMatch, replaceMatch, replaceAllMatches, highlightRanges, isHidden, formatOf, limit,
+}) {
   const decoration = vscode.window.createTextEditorDecorationType({
     backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'),
     borderColor: new vscode.ThemeColor('editor.findMatchHighlightBorder'),
@@ -140,6 +142,31 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
             await webview.postMessage({ type: 'preview', id: msg.id, request: msg.request, ...result });
             return;
           }
+          if (msg?.type === 'replace') {
+            const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
+            if (hit && typeof msg.replacement === 'string') {
+              try {
+                const res = await replaceMatch(hit, msg.replacement);
+                if (res?.changed) await vscode.window.showInformationMessage('The file content changed. Run Find in Math again.');
+                else if (res?.applied) await webview.postMessage({ type: 'refresh' });
+              } catch {
+                await vscode.window.showErrorMessage('Find in Math could not replace this match.');
+              }
+            }
+            return;
+          }
+          if (msg?.type === 'replaceAll') {
+            if (msg.id === latest && hits.length && typeof msg.replacement === 'string') {
+              try {
+                const res = await replaceAllMatches(hits, msg.replacement);
+                if (res?.changed) await vscode.window.showInformationMessage('Some files changed. Run Find in Math again.');
+                else if (res?.applied) await webview.postMessage({ type: 'refresh' });
+              } catch {
+                await vscode.window.showErrorMessage('Find in Math could not replace matches.');
+              }
+            }
+            return;
+          }
           if (msg?.type === 'open') {
             const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
             if (hit) {
@@ -209,10 +236,19 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
 <title>Find in Math</title>
 </head><body>
 <header>
-  <form role="search">
-    <input type="search" aria-label="Search LaTeX and Markdown formulas" placeholder="Search formulas" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
-    <button id="ignoreCase" type="button" class="input-toggle" aria-pressed="false" title="Ignore Case">Aa</button>
-  </form>
+  <div class="search-shell">
+    <button id="toggleReplace" type="button" aria-expanded="false" aria-label="Toggle Replace" title="Toggle Replace">›</button>
+    <div class="search-fields">
+      <form role="search">
+        <input id="queryInput" type="search" aria-label="Search LaTeX and Markdown formulas" placeholder="Search formulas" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
+        <button id="ignoreCase" type="button" class="input-toggle" aria-pressed="false" title="Ignore Case">Aa</button>
+      </form>
+      <div id="replaceRow" hidden>
+        <input id="replaceInput" type="text" aria-label="Replace" placeholder="Replace" maxlength="256" spellcheck="false" autocomplete="off">
+        <button id="replaceAll" type="button" class="input-toggle" title="Replace All">All</button>
+      </div>
+    </div>
+  </div>
   <div id="filters" aria-label="Search filters">
     <button id="hidden" type="button" aria-pressed="true" title="Ignore files and folders whose names start with a dot">Ignore Hidden</button>
     <button id="current" type="button" aria-pressed="false" title="Search only in the active editor">Current File</button>
