@@ -140,13 +140,52 @@ for (const [name, button] of Object.entries(filters)) {
   });
 }
 
+let currentRows = [];
+let currentResultId = 0;
+
+function rowFromEvent(event) {
+  return event.target instanceof Element ? event.target.closest('button.result') : null;
+}
+
+results.addEventListener('pointerover', (event) => {
+  const row = rowFromEvent(event);
+  if (!row || row.contains(event.relatedTarget)) return;
+  const index = Number(row.dataset.index);
+  if (Number.isSafeInteger(index) && currentRows[index]) showPreview(row, currentRows[index], index);
+});
+results.addEventListener('pointerout', (event) => {
+  const row = rowFromEvent(event);
+  if (!row || row.contains(event.relatedTarget)) return;
+  dismissSoon(row);
+});
+results.addEventListener('focusin', (event) => {
+  const row = rowFromEvent(event);
+  if (!row) return;
+  const index = Number(row.dataset.index);
+  if (Number.isSafeInteger(index) && currentRows[index]) showPreview(row, currentRows[index], index);
+});
+results.addEventListener('focusout', (event) => {
+  const row = rowFromEvent(event);
+  if (row) dismissSoon(row);
+});
+results.addEventListener('click', (event) => {
+  const row = rowFromEvent(event);
+  if (!row) return;
+  const index = Number(row.dataset.index);
+  if (!Number.isSafeInteger(index) || !currentRows[index]) return;
+  hidePreview();
+  vscode.postMessage({ type: 'open', id: currentResultId, index });
+});
+
 window.addEventListener('message', ({ data }) => {
   if (data?.type === 'refresh') return run();
   if (data?.type === 'preview') return renderHover(data);
   if (data?.type !== 'results' || data.id !== id) return;
+  currentRows = data.rows;
+  currentResultId = data.id;
   status.textContent = data.rows.length
     ? `${data.status} in ${new Set(data.rows.map(({ file }) => file)).size} file(s)` : data.status;
-  results.replaceChildren();
+  const fragment = document.createDocumentFragment();
   const files = new Map();
   data.rows.forEach((entry, index) => {
     const { file, before, symbol, after, description } = entry;
@@ -167,10 +206,11 @@ window.addEventListener('message', ({ data }) => {
       heading.append(name, directory, count);
       group.append(heading);
       files.set(file, { group, count, matches: 0 });
-      results.append(group);
+      fragment.append(group);
     }
     const row = document.createElement('button');
     row.className = 'result';
+    row.dataset.index = String(index);
     row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
     const hit = document.createElement('mark');
     hit.textContent = symbol;
@@ -178,20 +218,11 @@ window.addEventListener('message', ({ data }) => {
     location.textContent = description.slice(file.length + 1);
     location.className = 'location';
     row.append(location, before, hit, after);
-    const startPreview = () => showPreview(row, entry, index);
-    const stopPreview = () => dismissSoon(row);
-    row.addEventListener('pointerenter', startPreview);
-    row.addEventListener('pointerleave', stopPreview);
-    row.addEventListener('focus', startPreview);
-    row.addEventListener('blur', stopPreview);
-    row.addEventListener('click', () => {
-      hidePreview();
-      vscode.postMessage({ type: 'open', id: data.id, index });
-    });
     const item = files.get(file);
     item.group.append(row);
     item.count.textContent = ++item.matches;
   });
+  results.replaceChildren(fragment);
 });
 
 if (input.value) {
