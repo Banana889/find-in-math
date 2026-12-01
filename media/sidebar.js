@@ -318,10 +318,7 @@ window.addEventListener('message', ({ data }) => {
     row.setAttribute('aria-label', `${description}: ${before}${symbol}${after}`);
     const hit = document.createElement('mark');
     hit.textContent = symbol;
-    const location = document.createElement('span');
-    location.textContent = description.slice(file.length + 1);
-    location.className = 'location';
-    row.append(location, before, hit, after);
+    row.append(before, hit, after);
     const replaceBtn = document.createElement('button');
     replaceBtn.type = 'button';
     replaceBtn.className = 'replace-one';

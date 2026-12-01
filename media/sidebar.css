@@ -130,11 +130,6 @@ summary span { overflow: hidden; text-overflow: ellipsis; }
 summary:hover {
   background: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background);
 }
-.location {
-  color: var(--vscode-descriptionForeground);
-  margin-right: 6px;
-  font-size: .9em;
-}
 mark {
   color: inherit;
   background: var(--vscode-editor-findMatchHighlightBackground);
