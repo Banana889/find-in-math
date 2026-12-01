@@ -59,9 +59,12 @@ export function mathPreviewInput(source, { start, end, kind, parts }, hitStart, 
   };
 }
 
-export function findInMath(source, format, query, limit = Infinity) {
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+export function findInMath(source, format, query, limit = Infinity, { ignoreCase = false } = {}) {
   if (!query.trim() || limit <= 0) return [];
   const hits = [];
+  const pattern = ignoreCase ? new RegExp(query.replace(REGEXP_SPECIAL, '\\$&'), 'gi') : undefined;
 
   function matchFormula(formula, nodes, spans, base) {
     const exclusions = [];
@@ -87,17 +90,32 @@ export function findInMath(source, format, query, limit = Infinity) {
     for (const [lo, hi] of spans) {
       // Search only the original source, not the padded Markdown used for parsing.
       const segment = source.slice(lo, hi);
-      for (let offset = segment.indexOf(query); offset !== -1;) {
-        const start = lo + offset;
-        const end = start + query.length;
-        while (exclusions[firstExclusion]?.[1] <= start) firstExclusion++;
-        if (exclusions[firstExclusion]?.[0] < end) {
-          offset = segment.indexOf(query, exclusions[firstExclusion][1] - lo);
-          continue;
+      if (pattern) {
+        pattern.lastIndex = 0;
+        for (let match; (match = pattern.exec(segment));) {
+          const start = lo + match.index;
+          const end = start + match[0].length;
+          while (exclusions[firstExclusion]?.[1] <= start) firstExclusion++;
+          if (exclusions[firstExclusion]?.[0] < end) {
+            pattern.lastIndex = Math.max(match.index + 1, exclusions[firstExclusion][1] - lo);
+            continue;
+          }
+          hits.push({ start, end, formula });
+          if (hits.length >= limit) return;
         }
-        hits.push({ start, end, formula });
-        if (hits.length >= limit) return;
-        offset = segment.indexOf(query, offset + query.length);
+      } else {
+        for (let offset = segment.indexOf(query); offset !== -1;) {
+          const start = lo + offset;
+          const end = start + query.length;
+          while (exclusions[firstExclusion]?.[1] <= start) firstExclusion++;
+          if (exclusions[firstExclusion]?.[0] < end) {
+            offset = segment.indexOf(query, exclusions[firstExclusion][1] - lo);
+            continue;
+          }
+          hits.push({ start, end, formula });
+          if (hits.length >= limit) return;
+          offset = segment.indexOf(query, offset + query.length);
+        }
       }
     }
   }

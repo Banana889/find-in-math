@@ -86,6 +86,10 @@ $x+yz$ $X + YZ$`;
   assert.deepEqual(slices(source, 'latex', 'x + yz'), ['x + yz']);
   assert.deepEqual(slices(source, 'latex', ' + '), [' + ', ' + ']);
   assert.deepEqual(slices(source, 'latex', 'X + yz'), []);
+  assert.deepEqual(
+    findInMath(source, 'latex', 'x + yz', Infinity, { ignoreCase: true }).map(({ start, end }) => source.slice(start, end)),
+    ['x + yz', 'X + YZ'],
+  );
   assert.deepEqual(slices(source, 'latex', String.raw`1-\lambda`), [String.raw`1-\lambda`]);
   assert.deepEqual(slices(source, 'latex', 'begin{align}'), []);
   assert.deepEqual(slices(source, 'latex', ''), []);

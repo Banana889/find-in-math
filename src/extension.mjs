@@ -35,12 +35,12 @@ function isHidden(uri) {
   return path.split(/[\\/]/).some((part) => part.startsWith('.') && part.length > 1);
 }
 
-function highlightRanges(doc, query) {
+function highlightRanges(doc, query, ignoreCase = false) {
   const format = formatOf(doc);
   if (!format) return [];
   const source = doc.getText();
-  if (!source.includes(query)) return [];
-  return searchEngine().findInMath(source, format, query, LIMIT).map(({ start, end }) =>
+  if (ignoreCase ? !source.toLowerCase().includes(query.toLowerCase()) : !source.includes(query)) return [];
+  return searchEngine().findInMath(source, format, query, LIMIT, { ignoreCase }).map(({ start, end }) =>
     new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
 }
 const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
@@ -106,13 +106,14 @@ async function previewMatch(hit) {
   return input ? require('./preview.cjs').renderPreview(input) : {};
 }
 
-async function collectMatches(query, ignoreHidden, token, activeDoc) {
+async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false) {
   const items = [];
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
     : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', EXCLUDE_GLOB, undefined, token);
   if (token.isCancellationRequested) return;
   const { findInMath } = searchEngine();
+  const needleLower = ignoreCase ? query.toLowerCase() : undefined;
   const openDocs = new Map((vscode.workspace.textDocuments ?? []).map((doc) => [doc.uri.toString(), doc]));
   uris.sort((a, b) => a.path.localeCompare(b.path));
   for (const uri of uris) {
@@ -133,8 +134,8 @@ async function collectMatches(query, ignoreHidden, token, activeDoc) {
         const bytes = await vscode.workspace.fs.readFile(uri);
         source = decoder.decode(bytes);
       }
-      if (!source.includes(query)) continue;
-      const matches = findInMath(source, format, query, LIMIT - items.length);
+      if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
+      const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase });
       if (!matches.length) continue;
       if (!positionAt) positionAt = createPositionAt(source);
       const file = vscode.workspace.asRelativePath(uri);

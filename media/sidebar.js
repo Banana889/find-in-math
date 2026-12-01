@@ -3,6 +3,7 @@ const input = document.querySelector('input');
 const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
+  ignoreCase: document.querySelector('#ignoreCase'),
 };
 const status = document.querySelector('#status');
 const results = document.querySelector('#results');
@@ -107,7 +108,11 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hidePreview();
 });
 const state = vscode.getState() ?? {};
-const options = { ignoreHidden: state.ignoreHidden !== false, currentFile: state.currentFile === true };
+const options = {
+  ignoreHidden: state.ignoreHidden !== false,
+  currentFile: state.currentFile === true,
+  ignoreCase: state.ignoreCase === true,
+};
 let id = 0;
 let timer;
 input.value = state.query ?? '';

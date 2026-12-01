@@ -64,7 +64,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
             let ranges = [];
             try {
               if (!options.ignoreHidden || !isHidden(doc.uri)) {
-                ranges = byUri ? (byUri.get(doc.uri.toString()) ?? []) : highlightRanges(doc, options.query);
+                ranges = byUri ? (byUri.get(doc.uri.toString()) ?? []) : highlightRanges(doc, options.query, options.ignoreCase);
               }
             } catch { /* Unparseable files have no highlights. */ }
             if (ranges.length || decorated.has(editor)) editor.setDecorations(decoration, ranges);
@@ -150,6 +150,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           }
           if (msg?.type !== 'search' || !Number.isSafeInteger(msg.id) ||
               typeof msg.query !== 'string' || typeof msg.ignoreHidden !== 'boolean' || typeof msg.currentFile !== 'boolean') return;
+          const ignoreCase = msg.ignoreCase === true;
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
@@ -158,7 +159,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           const local = msg.currentFile || !vscode.workspace.workspaceFolders?.length;
           const error = query.length > 256 ? 'Use at most 256 characters.' : '';
           const send = (status, rows = []) => webview.postMessage({ type: 'results', id, status, rows });
-          options = !error && query.trim() ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden } : undefined;
+          options = !error && query.trim() ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden, ignoreCase } : undefined;
           if (error || !query.trim()) {
             refreshHighlights();
             return send(error);
@@ -173,7 +174,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           }
           const request = running = new vscode.CancellationTokenSource();
           try {
-            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined);
+            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined, ignoreCase);
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
             refreshHighlights(undefined, hits);
@@ -210,6 +211,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
 <header>
   <form role="search">
     <input type="search" aria-label="Search LaTeX and Markdown formulas" placeholder="Search formulas" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
+    <button id="ignoreCase" type="button" class="input-toggle" aria-pressed="false" title="Ignore Case">Aa</button>
   </form>
   <div id="filters" aria-label="Search filters">
     <button id="hidden" type="button" aria-pressed="true" title="Ignore files and folders whose names start with a dot">Ignore Hidden</button>

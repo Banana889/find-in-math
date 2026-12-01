@@ -28,6 +28,21 @@ input {
 }
 input::placeholder { color: var(--vscode-input-placeholderForeground); }
 button { background: transparent; cursor: pointer; }
+.input-toggle {
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  margin-right: 2px;
+  padding: 1px 4px;
+  font-size: .9em;
+  line-height: 16px;
+}
+.input-toggle:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
+.input-toggle[aria-pressed="true"] {
+  color: var(--vscode-inputOption-activeForeground, var(--vscode-input-foreground));
+  background: var(--vscode-inputOption-activeBackground);
+  border-color: var(--vscode-inputOption-activeBorder);
+}
 #filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 #filters button {
   border: 1px solid var(--vscode-input-border, transparent);
