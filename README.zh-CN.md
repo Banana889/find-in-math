@@ -18,6 +18,8 @@ npm run package
 
 在 VS Code 的命令面板运行 **Extensions: Install from VSIX…**，选中生成的 `find-in-math-<版本号>.vsix`。
 
+有仓库写入权限时，也可以在 GitHub 点 **Actions → CI → Run workflow** 远端打包。构建成功后，从该次运行的 **Artifacts** 下载 **find-in-math-vsix**，解压即可得到 `.vsix`。产物保留 14 天，不会自动发布 GitHub Release。
+
 ## 使用
 
 1. 点击活动栏 **Find in Math**，也可点击原生搜索标题栏的 **M**，或按 macOS 的 **⌥⇧⌘F**（Windows/Linux：**Ctrl+Alt+Shift+F**）。

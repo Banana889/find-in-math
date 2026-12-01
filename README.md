@@ -27,6 +27,8 @@ npm run package
 
 In VS Code, run **Extensions: Install from VSIX…** and select the generated `find-in-math-<version>.vsix`.
 
+For a remote build, repository maintainers can go to **Actions → CI → Run workflow**. Once it finishes, download **find-in-math-vsix** from the run’s **Artifacts** and unzip it to get the `.vsix`. Artifacts expire after 14 days. This builds an installer without publishing a GitHub Release.
+
 ## Use
 
 1. Open **Find in Math** from the Activity Bar, click **M** in the standard Search view's title bar, or press **⌥⇧⌘F** on macOS (**Ctrl+Alt+Shift+F** on Windows/Linux).
