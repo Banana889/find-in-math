@@ -1,6 +1,6 @@
 {
   "name": "find-in-math",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Search for symbols only inside LaTeX and Markdown math, with exact source jumps.",
   "main": "./dist/extension.cjs",
   "scripts": {
@@ -38,7 +38,46 @@
       {
         "command": "findInMath.workspace",
         "title": "Find in Math: Workspace"
+      },
+      {
+        "command": "findInMath.openSidebar",
+        "title": "Find in Math: Open Search Sidebar",
+        "icon": "media/m.svg"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "findInMath",
+          "title": "Find in Math",
+          "icon": "media/math.svg"
+        }
+      ]
+    },
+    "views": {
+      "findInMath": [
+        {
+          "id": "findInMath.sidebar",
+          "name": "Find in Math",
+          "type": "webview"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "findInMath.openSidebar",
+        "key": "ctrl+alt+shift+f",
+        "mac": "cmd+alt+shift+f"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "findInMath.openSidebar",
+          "when": "view == workbench.view.search",
+          "group": "navigation@99"
+        }
+      ]
+    }
   }
 }

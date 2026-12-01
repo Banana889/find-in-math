@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { findInMath, queryError } from './search.mjs';
+import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
 const displaySpace = (text) => text.replace(/\s+/g, ' ').trim();
@@ -28,38 +29,7 @@ async function search(workspace) {
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification, title: 'Finding symbols in math', cancellable: true,
-  }, async (_progress, token) => {
-    const items = [];
-    let skipped = 0;
-    const uris = workspace ? await vscode.workspace.findFiles('**/*.{tex,md,markdown}', undefined, undefined, token)
-      : [active.document.uri];
-    uris.sort((a,b) => a.path.localeCompare(b.path));
-    for (const uri of uris) {
-      if (token.isCancellationRequested) return;
-      if (items.length >= LIMIT) break;
-      try {
-        const doc = workspace ? await vscode.workspace.openTextDocument(uri) : active.document;
-        const source = doc.getText();
-        const format = formatOf(doc);
-        if (!format) continue;
-        for (const { start, end, formula } of findInMath(source, format, query.trim(), LIMIT - items.length)) {
-          const pos = doc.positionAt(start);
-          const range = new vscode.Range(pos, doc.positionAt(end));
-          const lo = Math.max(formula.start, start - 48);
-          const hi = Math.min(formula.end, end + 64);
-          const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < formula.end ? '…' : '');
-          items.push({
-            label, description: `${vscode.workspace.asRelativePath(uri)}:${pos.line + 1}:${pos.character + 1}`,
-            uri, range, document: doc, version: doc.version, symbol: source.slice(start, end),
-          });
-        }
-      } catch (error) {
-        skipped++;
-        console.warn('[find-in-math] Could not search a document:', error?.name ?? 'Error');
-      }
-    }
-    if (!token.isCancellationRequested) return { items, skipped };
-  });
+  }, (_progress, token) => collectMatches(query.trim(), true, token, workspace ? undefined : active.document));
   if (!result) return;
   const notice = [
     result.items.length >= LIMIT ? `showing up to ${LIMIT} results` : '',
@@ -72,16 +42,65 @@ async function search(workspace) {
     title: `Find in Math: ${query.trim()}${notice ? ' (' + notice + ')' : ''}`,
     placeHolder: 'Select a match to jump to its source', matchOnDescription: true,
   });
-  if (hit) {
-    const doc = await vscode.workspace.openTextDocument(hit.uri);
-    if (doc !== hit.document || doc.version !== hit.version || doc.getText(hit.range) !== hit.symbol) {
-      return vscode.window.showInformationMessage('The file changed. Run Find in Math again.');
-    }
-    await vscode.window.showTextDocument(doc, { selection: hit.range, preview: true });
+  if (hit) await revealMatch(hit);
+}
+
+async function revealMatch(hit) {
+  const doc = await vscode.workspace.openTextDocument(hit.uri);
+  if (doc !== hit.document || doc.version !== hit.version || doc.getText(hit.range) !== hit.symbol) {
+    return vscode.window.showInformationMessage('The file changed. Run Find in Math again.');
+  }
+  await vscode.window.showTextDocument(doc, { selection: hit.range, preview: true });
+}
+
+function* literalMatches(source, query) {
+  for (let start = source.indexOf(query); start !== -1; start = source.indexOf(query, start + query.length)) {
+    const end = start + query.length;
+    yield { start, end, formula: { start: start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1, end: source.indexOf('\n', end) } };
   }
 }
 
+async function collectMatches(query, math, token, activeDoc) {
+  const items = [];
+  let skipped = 0;
+  const uris = activeDoc ? [activeDoc.uri]
+    : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', undefined, undefined, token);
+  uris.sort((a,b) => a.path.localeCompare(b.path));
+  for (const uri of uris) {
+    if (token.isCancellationRequested) return;
+    if (items.length >= LIMIT) break;
+    try {
+      const doc = activeDoc ?? await vscode.workspace.openTextDocument(uri);
+      const source = doc.getText();
+      const format = formatOf(doc);
+      if (!format) continue;
+      const file = vscode.workspace.asRelativePath(uri);
+      const matches = math ? findInMath(source, format, query, LIMIT - items.length) : literalMatches(source, query);
+      for (const { start, end, formula } of matches) {
+        if (items.length >= LIMIT) break;
+        const pos = doc.positionAt(start);
+        const range = new vscode.Range(pos, doc.positionAt(end));
+        const lo = Math.max(formula.start, start - 48);
+        const boundary = formula.end === -1 ? source.length : formula.end;
+        const hi = Math.min(boundary, end + 64);
+        const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
+        items.push({
+          label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
+          uri, range, file, document: doc, version: doc.version, symbol: source.slice(start, end),
+          before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(/\s+/g, ' '),
+          after: source.slice(end, hi).replace(/\s+/g, ' ') + (hi < boundary ? '…' : ''),
+        });
+      }
+    } catch (error) {
+      skipped++;
+      console.warn('[find-in-math] Could not search a document:', error?.name ?? 'Error');
+    }
+  }
+  if (!token.isCancellationRequested) return { items, skipped };
+}
+
 export function activate(context) {
+  registerSidebar(context, collectMatches, revealMatch, LIMIT);
   for (const [id, workspace] of [['findInMath.currentFile', false], ['findInMath.workspace', true]]) {
     context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
       try {

@@ -1,0 +1,66 @@
+body {
+  padding: 0 8px;
+  margin: 0;
+  color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  font: var(--vscode-font-size) var(--vscode-font-family);
+}
+form {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--vscode-input-border, transparent);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+form:focus-within { border-color: var(--vscode-focusBorder); }
+input, button { font: inherit; color: inherit; }
+input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  padding: 4px 5px;
+  outline: none;
+  background: transparent;
+}
+input::placeholder { color: var(--vscode-input-placeholderForeground); }
+button { background: transparent; cursor: pointer; }
+#math {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 1px 4px;
+  margin: 1px 2px;
+  font-weight: 600;
+}
+#math[aria-pressed="true"] {
+  color: var(--vscode-inputOption-activeForeground, var(--vscode-input-foreground));
+  background: var(--vscode-inputOption-activeBackground);
+  border-color: var(--vscode-inputOption-activeBorder);
+}
+#status { padding: 6px 0; color: var(--vscode-descriptionForeground); }
+summary, .result {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  line-height: 22px;
+}
+summary { display: list-item; cursor: pointer; }
+.result {
+  border: 0;
+  padding: 0 3px 0 14px;
+  width: 100%;
+}
+.result:hover, summary:hover, #math:hover { background: var(--vscode-list-hoverBackground); }
+.location {
+  color: var(--vscode-descriptionForeground);
+  margin-right: 6px;
+  font-size: .9em;
+}
+mark {
+  color: inherit;
+  background: var(--vscode-editor-findMatchHighlightBackground);
+}
+button:focus-visible, summary:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}

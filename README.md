@@ -1,8 +1,12 @@
 # Find in Math
 
-在 VS Code 里只查公式中的符号。不会修改文件。
+在 VS Code 里搜索公式中的符号。不会修改文件。
 
-按 ⇧⌘P（Windows/Linux：Ctrl+Shift+P），选择 **Find in Math: Current File** 或 **Find in Math: Workspace**。支持 .tex、.md 和 .markdown。输入单个符号或单个 LaTeX 命令，例如 k、δ 或 \\delta；回车可跳到所选结果对应的源码。工作区搜索沿用 VS Code 默认的文件排除设置。
+点击活动栏的 **Find in Math** 图标，或点击原生搜索侧栏标题处的 **M**，打开 Find in Math 侧栏。也可按 ⌥⇧⌘F（Windows/Linux：Ctrl+Alt+Shift+F）。
+
+- 输入框旁边的 **M** 默认开启。输入 k、δ 或 \delta，只查公式里的符号；关闭 **M** 后，在同一批文件里查区分大小写的原文，包括正文。
+- 结果在输入框下方按文件分组。点击结果会跳到对应源码位置。打开文件夹时搜索工作区，否则搜索当前 .tex、.md 或 .markdown 文件。工作区搜索沿用 VS Code 默认的文件排除设置。
+- VS Code 的扩展接口不能在原生搜索框内加开关；Find in Math 侧栏和原生搜索各自保留。旧的 **Find in Math: Current File** 与 **Find in Math: Workspace** 命令仍可使用。
 
 - k 匹配 k_1 里的 k，不匹配 \\kappa 里的 k；常见希腊字母可以用 Unicode 或 LaTeX 源码输入。其他字符按原文匹配，不支持表达式、正则、数学等价判断或展开自定义宏。
 - LaTeX 使用 [unified-latex](https://github.com/siefkenj/unified-latex) 识别美元、圆括号和方括号分隔的公式与常用 equation / align 系列环境。跳过注释、原样代码和常见公式内的普通文字。

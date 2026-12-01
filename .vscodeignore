@@ -5,3 +5,7 @@
 !dist/
 !dist/extension.cjs
 !dist/extension.cjs.LEGAL.txt
+!media/
+!media/*.svg
+!media/*.css
+!media/*.js
