@@ -122,11 +122,23 @@ const options = {
 let id = 0;
 let timer;
 let replaceOpen = state.replaceOpen === true;
+const history = Array.isArray(state.history) ? state.history.filter((q) => typeof q === 'string' && q.trim()).slice(-50) : [];
+let historyIndex = -1;
+let historyDraft = '';
 input.value = state.query ?? '';
 replaceInput.value = state.replacement ?? '';
 
 function persistState() {
-  vscode.setState({ query: input.value, replacement: replaceInput.value, replaceOpen, ...options });
+  vscode.setState({ query: input.value, replacement: replaceInput.value, replaceOpen, history, ...options });
+}
+
+function recordHistory(query) {
+  if (!query.trim()) return;
+  const existing = history.indexOf(query);
+  if (existing !== -1) history.splice(existing, 1);
+  history.push(query);
+  if (history.length > 50) history.shift();
+  persistState();
 }
 
 function syncReplaceUI() {
@@ -169,9 +181,41 @@ function run(delay = 0) {
 
 document.querySelector('form').addEventListener('submit', (event) => {
   event.preventDefault();
+  recordHistory(input.value);
+  historyIndex = -1;
   run();
 });
-input.addEventListener('input', (event) => { if (!event.isComposing) run(250); });
+input.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  if (!history.length) return;
+  if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (historyIndex === -1) {
+      historyDraft = input.value;
+      historyIndex = history.length - 1;
+    } else if (historyIndex > 0) {
+      historyIndex--;
+    }
+    input.value = history[historyIndex];
+    input.setSelectionRange(input.value.length, input.value.length);
+    run();
+  } else if (historyIndex !== -1) {
+    event.preventDefault();
+    if (historyIndex < history.length - 1) {
+      historyIndex++;
+      input.value = history[historyIndex];
+    } else {
+      historyIndex = -1;
+      input.value = historyDraft;
+    }
+    input.setSelectionRange(input.value.length, input.value.length);
+    run();
+  }
+});
+input.addEventListener('input', (event) => {
+  historyIndex = -1;
+  if (!event.isComposing) run(250);
+});
 input.addEventListener('compositionend', () => run(250));
 for (const [name, button] of Object.entries(filters)) {
   const sync = () => button.setAttribute('aria-pressed', String(options[name]));
@@ -238,6 +282,7 @@ window.addEventListener('message', ({ data }) => {
   if (data?.type === 'refresh') return run();
   if (data?.type === 'preview') return renderHover(data);
   if (data?.type !== 'results' || data.id !== id) return;
+  if (data.rows.length) recordHistory(input.value);
   currentRows = data.rows;
   currentResultId = data.id;
   status.textContent = data.rows.length
