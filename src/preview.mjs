@@ -19,7 +19,7 @@ export function renderPreview(input) {
   for (const replacement of replacements) {
     try {
       const html = render(before + replacement + after);
-      if (html.includes(marker)) return { html: html.replace(marker, 'class="preview-hit"'), highlighted: true };
+      if (html.includes(marker)) return { html: html.replaceAll(marker, 'class="preview-hit"'), highlighted: true };
     } catch { /* Some operators and structural commands cannot be wrapped in isolation. */ }
   }
   try {

@@ -81,9 +81,6 @@
       ]
     }
   },
-  "activationEvents": [
-    "onStartupFinished"
-  ],
   "icon": "media/icon.png",
   "keywords": [
     "latex",

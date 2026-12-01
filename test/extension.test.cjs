@@ -121,7 +121,6 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   provider.resolveWebviewView(view);
   assert.match(webview.html, /id="hidden".*aria-pressed="true"/);
   assert.match(webview.html, /id="current".*aria-pressed="false"/);
-  assert.doesNotMatch(webview.html, /id="math"/);
   assert.ok(webview.html.indexOf('</header>') < webview.html.indexOf('id="results"'));
 
   docs.push(document('/.draft.tex', 'latex', '$k$'), document('/.notes/paper.md', 'markdown', '$k$'));

@@ -31,8 +31,8 @@ function createPositionAt(source) {
 function isHidden(uri) {
   const path = vscode.workspace.getWorkspaceFolder(uri)
     ? vscode.workspace.asRelativePath(uri, false)
-    : uri.path.split('/').at(-1);
-  return path.split('/').some((part) => part.startsWith('.') && part.length > 1);
+    : uri.path.split(/[\\/]/).at(-1);
+  return path.split(/[\\/]/).some((part) => part.startsWith('.') && part.length > 1);
 }
 
 function highlightRanges(doc, query) {
@@ -73,7 +73,7 @@ async function search(workspace) {
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification, title: 'Finding matches in math', cancellable: true,
-  }, (_progress, token) => collectMatches(query, false, token, workspace ? undefined : active.document));
+  }, (_progress, token) => collectMatches(query, workspace, token, workspace ? undefined : active.document));
   if (!result) return;
   const notice = [
     result.items.length >= LIMIT ? `showing up to ${LIMIT} results` : '',

@@ -19,7 +19,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
         webview.options = { enableScripts: true, localResourceRoots: [media] };
         const asset = (name) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
         let running, hits = [], latest = -1;
-        let options, highlightTimer, needsRefresh = false;
+        let options, highlightTimer, refreshTimer, needsRefresh = false;
         const decorated = new Set();
         const activeKey = () => vscode.window.activeTextEditor?.document.uri.toString();
         const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
@@ -94,9 +94,16 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           }),
           vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
             if (!options || !contentChanges.length || !formatOf(document)) return;
+            const relevant = !currentOnly() || document.uri.toString() === activeKey();
             if (!view.visible) {
-              if (!currentOnly() || document.uri.toString() === activeKey()) needsRefresh = true;
+              if (relevant) needsRefresh = true;
               return;
+            }
+            if (relevant) {
+              clearTimeout(refreshTimer);
+              refreshTimer = setTimeout(() => {
+                if (view.visible && options) void webview.postMessage({ type: 'refresh' });
+              }, 350);
             }
             if (!vscode.window.visibleTextEditors.some((editor) => editor.document === document)) return;
             clearTimeout(highlightTimer);
@@ -167,6 +174,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           listener.dispose();
           events.forEach((entry) => entry.dispose());
           clearTimeout(highlightTimer);
+          clearTimeout(refreshTimer);
           for (const editor of decorated) {
             if (vscode.window.visibleTextEditors.includes(editor)) editor.setDecorations(decoration, []);
           }
