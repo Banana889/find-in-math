@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findInMath, queryError } from '../src/search.mjs';
+import { findInMath } from '../src/search.mjs';
 
 function search(source, format, query, limit) {
   return findInMath(source, format, query, limit).map(({ start, end, formula }) => {
@@ -20,12 +20,15 @@ $k_1+\delta+\deltax$ \(k+\delta\) \[k+\delta\] $$k+\delta$$
 \end{align*}
 \begin{equation}\frac{k}{\delta}\end{equation}`;
   assert.equal(slices(source, 'latex', 'k').length, 6);
-  assert.equal(slices(source, 'latex', String.raw`\delta`).length, 6);
+  assert.equal(slices(source, 'latex', String.raw`\delta`).length, 7);
 });
-test('macro names are atomic and ordinary math letters are individual symbols', () => {
-  const source = String.raw`$kk+k_1+\kappa+\mathrm{k}+\text{k}+\operatorname*{rank}+\label{k}+\text{$k$}$`;
-  assert.equal(slices(source, 'latex', 'k').length, 5);
-  assert.deepEqual(slices(source, 'latex', String.raw`\kappa`), [String.raw`\kappa`]);
+test('literal fragments can cross TeX tokens, but not formula boundaries', () => {
+  const source = String.raw`k_1 in prose. $k_1+\kappa+\text{two words}$ and $k_1$ $r$`;
+  assert.deepEqual(slices(source, 'latex', 'k_1'), ['k_1', 'k_1']);
+  assert.deepEqual(slices(source, 'latex', 'kappa'), ['kappa']);
+  assert.deepEqual(slices(source, 'latex', 'two words'), ['two words']);
+  assert.deepEqual(slices(source, 'latex', String.raw`_1+\kappa`), [String.raw`_1+\kappa`]);
+  assert.deepEqual(slices(source, 'latex', '$ $'), []);
 });
 test('nested LaTeX, raw comments, verbatim and ensuremath', () => {
   const source = String.raw`\verb|$\delta$|
@@ -33,7 +36,7 @@ test('nested LaTeX, raw comments, verbatim and ensuremath', () => {
 \begin{lstlisting}$\delta$\end{lstlisting}
 \ensuremath{\delta}
 \begin{equation}\begin{aligned}a&=\delta\end{aligned}\end{equation}`;
-  assert.equal(slices(source, 'latex', 'δ').length, 2);
+  assert.equal(slices(source, 'latex', String.raw`\delta`).length, 2);
 });
 test('Markdown math in paragraphs, quotes and lists but not code or prose', () => {
   const source = [
@@ -51,31 +54,40 @@ test('Markdown math in paragraphs, quotes and lists but not code or prose', () =
     '',
     'Escaped \\$delta and literal δ.',
   ].join('\r\n');
-  const hits = search(source, 'markdown', 'δ');
+  const hits = search(source, 'markdown', String.raw`\delta`);
   assert.deepEqual(hits.map((x) => x[1]), [
     source.indexOf('$\\delta$.') + 1,
     source.indexOf('> \\delta =') + 2,
     source.indexOf('item $\\delta$') + 6,
   ]);
 });
-test('Markdown block fence metadata and prose inside a math text command are excluded', () => {
+test('Markdown fence metadata and TeX comments are excluded', () => {
   const source = String.raw`$$ k
 \text{k} k + \frac{k_1}{2} % k
 $$
 
 $\text{\(k\)} + k$`;
-  assert.equal(slices(source, 'markdown', 'k').length, 4);
+  assert.equal(slices(source, 'markdown', 'k').length, 5);
+  assert.deepEqual(slices(source, 'markdown', '% k'), []);
 });
 test('all occurrences and source ranges are exact after non-BMP characters', () => {
   for (const format of ['markdown', 'latex']) {
     const source = String.raw`😀 Before $k+\delta+δ+k$ after.`;
     assert.deepEqual(search(source, format, 'k'), [['k', 11], ['k', 22]]);
-    assert.deepEqual(slices(source, format, String.raw`\delta`), [String.raw`\delta`,'δ']);
+    assert.deepEqual(slices(source, format, String.raw`\delta`), [String.raw`\delta`]);
     assert.equal(search(source, format, 'k', 1).length, 1);
   }
 });
-test('invalid multi-symbol query does not silently become a substring search', () => {
-  assert.equal(queryError('k'), undefined);
-  assert.equal(queryError(String.raw`\delta`), undefined);
-  assert.ok(queryError('k_1'));
+test('fragments are case-sensitive, preserve spaces and never include comments', () => {
+  const source = String.raw`\begin{align}
+x + yz &= 1-\lambda % x + yz
+\end{align}
+$x+yz$ $X + YZ$`;
+  assert.deepEqual(slices(source, 'latex', 'x + yz'), ['x + yz']);
+  assert.deepEqual(slices(source, 'latex', ' + '), [' + ', ' + ']);
+  assert.deepEqual(slices(source, 'latex', 'X + yz'), []);
+  assert.deepEqual(slices(source, 'latex', String.raw`1-\lambda`), [String.raw`1-\lambda`]);
+  assert.deepEqual(slices(source, 'latex', 'begin{align}'), []);
+  assert.deepEqual(slices(source, 'latex', ''), []);
+  assert.deepEqual(slices(source, 'latex', ' '), []);
 });

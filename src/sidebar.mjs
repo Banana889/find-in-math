@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { queryError } from './query.mjs';
 
 const ID = 'findInMath.sidebar';
 
@@ -115,17 +114,14 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
-          const query = msg.query.trim();
+          const query = msg.query;
           const active = vscode.window.activeTextEditor?.document;
           const local = msg.currentFile || !vscode.workspace.workspaceFolders?.length;
-          const error = query && (
-            (query.length > 256 && 'Use at most 256 characters.') ||
-            queryError(query)
-          );
+          const error = query.length > 256 ? 'Use at most 256 characters.' : '';
           const send = (status, rows = []) => webview.postMessage({ type: 'results', id, status, rows });
-          options = !error && query ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden } : undefined;
+          options = !error && query.trim() ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden } : undefined;
           refreshHighlights();
-          if (error || !query) return send(error || '');
+          if (error || !query.trim()) return send(error);
           if (local && (!active || !formatOf(active))) return send('Open a LaTeX or Markdown file.');
           if (local && msg.ignoreHidden && isHidden(active.uri)) return send('Current file is hidden. Turn off Ignore Hidden to search it.');
           const request = running = new vscode.CancellationTokenSource();

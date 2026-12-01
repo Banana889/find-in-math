@@ -65,7 +65,7 @@ test('search filters, active-editor highlights and jump freshness', async () => 
       },
       showTextDocument: async (d, options) => {
         const actual = options.selection;
-        assert.equal(d.getText(actual), 'k');
+        assert.ok(['k', 'k_1'].includes(d.getText(actual)));
         shown.push([d.uri.path, actual.start.offset]);
       },
       showErrorMessage: message => assert.fail(message),
@@ -179,8 +179,9 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   view.visible = true;
   events.visibility();
   assert.deepEqual(messages.at(-1), { type: 'refresh' });
-  await sidebar(5, { query: 'k_1' });
-  assert.deepEqual(names(), []);
-  assert.ok(messages.at(-1).status);
+  await sidebar(5, { query: 'k_1', currentFile: true });
+  assert.deepEqual(names(), ['paper.tex:1:14']);
+  assert.equal(messages.at(-1).rows[0].symbol, 'k_1');
+  assert.match(messages.at(-1).status, /1 result/);
   dispose();
 });

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
-import { queryError } from './query.mjs';
 import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
@@ -37,29 +36,29 @@ async function search(workspace) {
   if (workspace && !vscode.workspace.workspaceFolders?.length) {
     return vscode.window.showInformationMessage('Open a folder first, or use Find in Math: Current File.');
   }
-  const selection = active?.document.getText(active.selection).trim();
+  const selection = active?.document.getText(active.selection);
   const query = await vscode.window.showInputBox({
     title: workspace ? 'Find in Math: Workspace' : 'Find in Math: Current File',
-    prompt: 'Search for one symbol or LaTeX command',
+    prompt: 'Search for text inside formulas',
     placeHolder: 'k, δ, \\lambda',
-    value: selection && !queryError(selection) ? selection : undefined,
-    validateInput: (value) => value.trim() ? queryError(value.trim()) : undefined,
+    value: selection && !/[\r\n]/.test(selection) ? selection.slice(0, 256) : undefined,
+    validateInput: (value) => value.length > 256 ? 'Use at most 256 characters.' : undefined,
   });
   if (!query?.trim()) return;
 
   const result = await vscode.window.withProgress({
-    location: vscode.ProgressLocation.Notification, title: 'Finding symbols in math', cancellable: true,
-  }, (_progress, token) => collectMatches(query.trim(), false, token, workspace ? undefined : active.document));
+    location: vscode.ProgressLocation.Notification, title: 'Finding matches in math', cancellable: true,
+  }, (_progress, token) => collectMatches(query, false, token, workspace ? undefined : active.document));
   if (!result) return;
   const notice = [
     result.items.length >= LIMIT ? `showing up to ${LIMIT} results` : '',
     result.skipped ? `${result.skipped} file(s) could not be parsed or read` : '',
   ].filter(Boolean).join('; ');
   if (!result.items.length) {
-    return vscode.window.showInformationMessage(`No math matches for “${query.trim()}”.${notice ? ' ' + notice + '.' : ''}`);
+    return vscode.window.showInformationMessage(`No math matches for “${query}”.${notice ? ' ' + notice + '.' : ''}`);
   }
   const hit = await vscode.window.showQuickPick(result.items, {
-    title: `Find in Math: ${query.trim()}${notice ? ' (' + notice + ')' : ''}`,
+    title: `Find in Math: ${query}${notice ? ' (' + notice + ')' : ''}`,
     placeHolder: 'Select a match to jump to its source', matchOnDescription: true,
   });
   if (hit) await revealMatch(hit);

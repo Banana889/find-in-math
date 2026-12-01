@@ -1,27 +1,10 @@
 import { parseMinimal, parseMathMinimal } from '@unified-latex/unified-latex-util-parse';
 import { parse, postprocess, preprocess } from 'micromark';
 import { math } from 'micromark-extension-math';
-import { queryError } from './query.mjs';
 
 const mathNodes = new Set(['inlinemath', 'displaymath', 'mathenv']);
 const mathEnvs = /^(?:math|displaymath|equation|eqnarray|align|alignat|flalign|gather|multline|split|aligned|alignedat|gathered|cases|[bBpPvV]?matrix)\*?$/;
 const literalEnvs = /^(?:verbatim|Verbatim|lstlisting|minted|comment|filecontents)\*?$/;
-const textArgs = new Set([
-  'text', 'textrm', 'textsf', 'texttt', 'textnormal', 'textup', 'textit', 'textbf',
-  'textmd', 'textsl', 'textsc', 'mbox', 'hbox', 'operatorname', 'label',
-  'ref', 'eqref', 'tag',
-]);
-const greek = new Map(Object.entries({
-  α:'alpha', β:'beta', γ:'gamma', δ:'delta', ε:'epsilon', ζ:'zeta',
-  η:'eta', θ:'theta', ι:'iota', κ:'kappa', λ:'lambda', μ:'mu', ν:'nu',
-  ξ:'xi', π:'pi', ρ:'rho', σ:'sigma', τ:'tau', υ:'upsilon', φ:'phi',
-  χ:'chi', ψ:'psi', ω:'omega', Γ:'Gamma', Δ:'Delta', Θ:'Theta',
-  Λ:'Lambda', Ξ:'Xi', Π:'Pi', Σ:'Sigma', Υ:'Upsilon', Φ:'Phi',
-  Ψ:'Psi', Ω:'Omega', ϵ:'varepsilon', ϑ:'vartheta', ϕ:'varphi', ϱ:'varrho',
-}));
-
-export { queryError };
-
 function markdownFormulas(source) {
   const formulas = [];
   let current;
@@ -77,64 +60,87 @@ export function mathPreviewInput(source, { start, end, kind, parts }, hitStart, 
 }
 
 export function findInMath(source, format, query, limit = Infinity) {
-  if (queryError(query)) throw new TypeError(queryError(query));
-  if (limit <= 0) return [];
-  const glyph = [...greek.entries()].find(([, name]) => query === '\\' + name)?.[0];
-  const targets = new Set([query]);
-  if (greek.has(query)) targets.add('\\' + greek.get(query));
-  if (glyph) targets.add(glyph);
+  if (!query.trim() || limit <= 0) return [];
   const hits = [];
 
-  function walk(nodes, inMath, region, base) {
-    let nextGroup;
+  function matchFormula(formula, nodes, spans, base) {
+    const exclusions = [];
+    function collectExclusions(children) {
+      for (const node of children) {
+        const { type, content, position } = node;
+        const env = typeof node.env === 'string' ? node.env : node.env?.content;
+        if (type === 'comment' || type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) {
+          if (position) {
+            const start = base + position.start.offset;
+            const end = base + position.end.offset;
+            const marker = type === 'comment' ? source.indexOf('%', start) : start;
+            exclusions.push([marker >= start && marker < end ? marker : start, end]);
+          }
+        } else if (Array.isArray(content)) {
+          collectExclusions(content);
+        }
+      }
+    }
+    collectExclusions(nodes);
+
+    let firstExclusion = 0;
+    for (const [lo, hi] of spans) {
+      // Search only the original source, not the padded Markdown used for parsing.
+      const segment = source.slice(lo, hi);
+      for (let offset = segment.indexOf(query); offset !== -1;) {
+        const start = lo + offset;
+        const end = start + query.length;
+        while (exclusions[firstExclusion]?.[1] <= start) firstExclusion++;
+        if (exclusions[firstExclusion]?.[0] < end) {
+          offset = segment.indexOf(query, exclusions[firstExclusion][1] - lo);
+          continue;
+        }
+        hits.push({ start, end, formula });
+        if (hits.length >= limit) return;
+        offset = segment.indexOf(query, offset + query.length);
+      }
+    }
+  }
+
+  function walk(nodes) {
+    let ensureMath = false;
     for (const node of nodes) {
       if (hits.length >= limit) return;
       const { type, content, position } = node;
-      const start = base + position?.start.offset;
-      const end = base + position?.end.offset;
       const env = typeof node.env === 'string' ? node.env : node.env?.content;
-      if (type === 'comment' || type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) continue;
-      if (type === 'whitespace') continue;
-      const pending = nextGroup;
-      nextGroup = undefined;
-      const ownMath = mathNodes.has(type) || (type === 'environment' && mathEnvs.test(env ?? ''));
-      const forceMath = ownMath || (type === 'group' && pending === 'math');
-      const scoped = forceMath || (inMath && !(type === 'group' && pending === 'text'));
-      const formula = forceMath ? { start, end, kind: type } : region;
-
-      if (type === 'macro') {
-        if (inMath && targets.has(source.slice(start, end))) hits.push({ start, end, formula: region });
-        if (content === 'ensuremath') nextGroup = 'math';
-        else if (textArgs.has(content)) nextGroup = 'text';
-      } else if (pending && type === 'string' && content === '*') {
-        nextGroup = pending;
-      } else if (type === 'string' && inMath) {
-        let offset = start;
-        for (const symbol of source.slice(start, end)) {
-          const next = offset + symbol.length;
-          if (targets.has(symbol)) hits.push({ start: offset, end: next, formula: region });
-          if (hits.length >= limit) return;
-          offset = next;
-        }
+      if (type === 'comment' || type === 'whitespace') continue;
+      const pending = ensureMath;
+      ensureMath = type === 'macro' && content === 'ensuremath';
+      if (type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) continue;
+      if (!Array.isArray(content)) continue;
+      if (position && (mathNodes.has(type) || (type === 'environment' && mathEnvs.test(env ?? '')) ||
+          (type === 'group' && pending))) {
+        const first = content[0]?.position;
+        const last = content.at(-1)?.position;
+        if (!first || !last) continue;
+        const { start, end } = position;
+        matchFormula({ start: start.offset, end: end.offset, kind: type }, content,
+          [[first.start.offset, last.end.offset]], 0);
+      } else {
+        walk(content);
       }
-      if (Array.isArray(content)) walk(content, scoped, formula, base);
     }
   }
 
   if (format === 'markdown') {
     for (const region of markdownFormulas(source)) {
       if (hits.length >= limit) break;
-      const content = mathSource(source, region);
-      if (!content.trim()) continue;
+      if (!region.parts.length) continue;
       try {
-        walk(parseMathMinimal(content), true, region, region.start);
+        const content = parseMathMinimal(mathSource(source, region));
+        matchFormula(region, content, region.parts, region.start);
       } catch (error) {
         if (error.name !== 'SyntaxError') throw error;
         // A malformed formula must not hide matches in another formula.
       }
     }
   } else if (format === 'latex') {
-    walk(parseMinimal(source).content, false, undefined, 0);
+    walk(parseMinimal(source).content);
   } else {
     throw new TypeError('Unsupported document format.');
   }

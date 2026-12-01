@@ -19,7 +19,7 @@ test('preview renders the whole equation and marks only the chosen occurrence', 
 
 test('preview handles bare scripts, Markdown quote fences, and labeled TeX equations', () => {
   assert.match(preview('$k_1$', 'latex', '1').html, /<msub>.*class="preview-hit".*<mn>1<\/mn>/);
-  const quoted = preview('😀\n\n> $$\n> \\frac{\\delta}{2}\n> $$\n', 'markdown', 'δ');
+  const quoted = preview('😀\n\n> $$\n> \\frac{\\delta}{2}\n> $$\n', 'markdown', String.raw`\delta`);
   assert.match(quoted.html, /display="block".*<mfrac><mstyle class="preview-hit"><mi>δ/);
   const aligned = preview(String.raw`\begin{align}a&=k\label{eq:test}\\b&=2k\end{align}`, 'latex', 'k');
   assert.equal(aligned.highlighted, true);
@@ -32,5 +32,9 @@ test('unsupported commands fall back; rendered markup cannot produce document li
   assert.match(structural.html, /<mfrac>/);
   assert.deepEqual(preview(String.raw`$\unknownCommand+k$`, 'latex', 'k'), {});
   const unsafe = preview(String.raw`$\href{https://example.invalid}{k}+k$`, 'latex', 'k', 1);
+  const partial = preview(String.raw`$x+\lambda$`, 'latex', 'ambda');
+  assert.equal(partial.highlighted, false);
+  assert.match(partial.html, /<mi>λ<\/mi>/);
+  assert.equal(preview('$k_1+x$', 'latex', 'k_1+x').highlighted, true);
   assert.doesNotMatch(unsafe.html ?? '', /href="|<a\b/);
 });

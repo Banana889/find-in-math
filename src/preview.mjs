@@ -13,7 +13,10 @@ export function renderPreview(input) {
   while (latex.toLowerCase().includes('#' + color.toString(16))) color++;
   const marker = 'mathcolor="#' + color.toString(16) + '"';
   const wrapped = '\\textcolor{#' + color.toString(16) + '}{' + hit + '}';
-  for (const replacement of [wrapped, '{' + wrapped + '}']) {
+  const cutsCommand = (index) => /[A-Za-z]/.test(latex[index] ?? '') &&
+    /(?:^|[^\\])(?:\\\\)*\\[A-Za-z]*$/.test(latex.slice(0, index));
+  const replacements = cutsCommand(from) || cutsCommand(to) ? [] : [wrapped, '{' + wrapped + '}'];
+  for (const replacement of replacements) {
     try {
       const html = render(before + replacement + after);
       if (html.includes(marker)) return { html: html.replace(marker, 'class="preview-hit"'), highlighted: true };
