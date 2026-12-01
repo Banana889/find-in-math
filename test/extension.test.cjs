@@ -75,6 +75,10 @@ test('search filters, active-editor highlights and jump freshness', async () => 
       workspaceFolders: [{}],
       getWorkspaceFolder: () => ({}),
       onDidChangeTextDocument: event('edit'),
+      textDocuments: [],
+      fs: {
+        readFile: async uri => Buffer.from(docs.find(d => d.uri.path === uri.path).getText(), 'utf8'),
+      },
       findFiles: async () => docs.map(doc => doc.uri),
       openTextDocument: async uri => reopen?.uri.path === uri.path ? reopen : docs.find(d => d.uri.path === uri.path),
       asRelativePath: uri => uri.path.slice(1),

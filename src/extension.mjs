@@ -4,10 +4,29 @@ import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
 const EXCERPT_SPACE = /\s+/g;
+const EXCLUDE_GLOB = '**/{node_modules,.git}/**';
+const decoder = new TextDecoder('utf-8');
 const digest = (source) => createHash('sha256').update(source).digest('hex');
 
 // These bundles are required by the first real query/hover, never by sidebar activation.
 const searchEngine = () => require('./search.cjs');
+
+function createPositionAt(source) {
+  const lineStarts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) lineStarts.push(i + 1);
+  }
+  return (offset) => {
+    let lo = 0, hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lineStarts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    const char = offset - lineStarts[lo];
+    return vscode.Position ? new vscode.Position(lo, char) : { line: lo, character: char, offset };
+  };
+}
 
 function isHidden(uri) {
   const path = vscode.workspace.getWorkspaceFolder(uri)
@@ -19,13 +38,19 @@ function isHidden(uri) {
 function highlightRanges(doc, query) {
   const format = formatOf(doc);
   if (!format) return [];
-  return searchEngine().findInMath(doc.getText(), format, query, LIMIT).map(({ start, end }) =>
+  const source = doc.getText();
+  if (!source.includes(query)) return [];
+  return searchEngine().findInMath(source, format, query, LIMIT).map(({ start, end }) =>
     new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
 }
 const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
+function formatOfUri(uri) {
+  if (/\.tex$/i.test(uri.path)) return 'latex';
+  if (/\.(?:md|markdown)$/i.test(uri.path)) return 'markdown';
+}
 function formatOf(doc) {
-  if (/\.tex$/i.test(doc.uri.path) || doc.languageId === 'latex') return 'latex';
-  if (/\.(?:md|markdown)$/i.test(doc.uri.path) || doc.languageId === 'markdown') return 'markdown';
+  return formatOfUri(doc.uri)
+    ?? (doc.languageId === 'latex' ? 'latex' : doc.languageId === 'markdown' ? 'markdown' : undefined);
 }
 
 async function search(workspace) {
@@ -85,26 +110,38 @@ async function collectMatches(query, ignoreHidden, token, activeDoc) {
   const items = [];
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
-    : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', undefined, undefined, token);
+    : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', EXCLUDE_GLOB, undefined, token);
   if (token.isCancellationRequested) return;
   const { findInMath } = searchEngine();
-  uris.sort((a,b) => a.path.localeCompare(b.path));
+  const openDocs = new Map((vscode.workspace.textDocuments ?? []).map((doc) => [doc.uri.toString(), doc]));
+  uris.sort((a, b) => a.path.localeCompare(b.path));
   for (const uri of uris) {
     if (token.isCancellationRequested) return;
     if (items.length >= LIMIT) break;
     if (ignoreHidden && isHidden(uri)) continue;
     try {
-      const doc = activeDoc ?? await vscode.workspace.openTextDocument(uri);
-      const source = doc.getText();
-      const format = formatOf(doc);
-      if (!format) continue;
-      const file = vscode.workspace.asRelativePath(uri);
+      const doc = activeDoc ?? openDocs.get(uri.toString());
+      let source, format, positionAt;
+      if (doc) {
+        format = formatOf(doc);
+        if (!format) continue;
+        source = doc.getText();
+        positionAt = (offset) => doc.positionAt(offset);
+      } else {
+        format = formatOfUri(uri);
+        if (!format) continue;
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        source = decoder.decode(bytes);
+      }
+      if (!source.includes(query)) continue;
       const matches = findInMath(source, format, query, LIMIT - items.length);
       if (!matches.length) continue;
+      if (!positionAt) positionAt = createPositionAt(source);
+      const file = vscode.workspace.asRelativePath(uri);
       const fingerprint = digest(source);
       for (const { start, end, formula } of matches) {
-        const pos = doc.positionAt(start);
-        const range = new vscode.Range(pos, doc.positionAt(end));
+        const pos = positionAt(start);
+        const range = new vscode.Range(pos, positionAt(end));
         const lo = Math.max(formula.start, start - 48);
         const boundary = formula.end;
         const hi = Math.min(boundary, end + 64);
