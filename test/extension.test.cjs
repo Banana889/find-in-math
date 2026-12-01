@@ -45,8 +45,9 @@ test('search filters, active-editor highlights and jump freshness', async () => 
       },
     },
     window: {
-      registerWebviewViewProvider(id, viewProvider) {
+      registerWebviewViewProvider(id, viewProvider, opts) {
         assert.equal(id, 'findInMath.sidebar');
+        assert.equal(opts.webviewOptions.retainContextWhenHidden, true);
         provider = viewProvider;
         return { dispose() {} };
       },
@@ -89,9 +90,15 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   } finally {
     Module._load = load;
   }
+  const enginePath = require.resolve('../dist/search.cjs');
+  const rendererPath = require.resolve('../dist/preview.cjs');
   activate({ subscriptions: [], extensionUri: '/extension' });
+  assert.equal(require.cache[enginePath], undefined);
+  assert.equal(require.cache[rendererPath], undefined);
   await commands.get('findInMath.currentFile')();
   await commands.get('findInMath.workspace')();
+  assert.ok(require.cache[enginePath]);
+  assert.equal(require.cache[rendererPath], undefined);
   assert.deepEqual(shown, [
     ['paper.tex:1:14'], ['/paper.tex', 13],
     ['notes.md:4:1', 'paper.tex:1:14'], ['/notes.md', 13],
@@ -134,6 +141,7 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   await receive({ type: 'preview', id: 2, index: 0, request: 8 });
   assert.equal(messages.at(-1).type, 'results');
   await receive({ type: 'preview', id: 3, index: 0, request: 9 });
+  assert.ok(require.cache[rendererPath]);
   assert.deepEqual(
     { type: messages.at(-1).type, request: messages.at(-1).request, highlighted: messages.at(-1).highlighted },
     { type: 'preview', request: 9, highlighted: true },
@@ -156,10 +164,21 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   await sidebar(4, { currentFile: true });
   assert.deepEqual(names(), ['notes.md:4:1']);
   assert.deepEqual(decorations.at(-1), ['/notes.md', ['k']]);
+  const beforeReopen = messages.length;
   view.visible = false;
   events.visibility();
   assert.deepEqual(decorations.at(-1), ['/notes.md', []]);
   view.visible = true;
+  events.visibility();
+  assert.equal(messages.length, beforeReopen);
+  assert.deepEqual(decorations.at(-1), ['/notes.md', ['k']]);
+  view.visible = false;
+  events.visibility();
+  fake.window.activeTextEditor = paper;
+  events.active();
+  view.visible = true;
+  events.visibility();
+  assert.deepEqual(messages.at(-1), { type: 'refresh' });
   await sidebar(5, { query: 'k_1' });
   assert.deepEqual(names(), []);
   assert.ok(messages.at(-1).status);

@@ -1,11 +1,11 @@
 {
   "name": "find-in-math",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Search for symbols only inside LaTeX and Markdown math, with exact source jumps.",
   "main": "./dist/extension.cjs",
   "scripts": {
     "test": "node --test",
-    "build": "esbuild src/extension.mjs --bundle --platform=node --target=node18 --format=cjs --external:vscode --legal-comments=linked --outfile=dist/extension.cjs",
+    "build": "esbuild src/extension.mjs src/search.mjs src/preview.mjs --bundle --platform=node --target=node18 --format=cjs --external:vscode --external:./search.cjs --external:./preview.cjs --legal-comments=linked --outdir=dist --out-extension:.js=.cjs",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies --allow-missing-repository",
     "pretest": "npm run build"
@@ -80,5 +80,8 @@
         }
       ]
     }
-  }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ]
 }

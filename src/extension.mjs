@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
-import { findInMath, mathPreviewInput, queryError } from './search.mjs';
-import { renderPreview } from './preview.mjs';
+import { queryError } from './query.mjs';
 import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
 const EXCERPT_SPACE = /\s+/g;
 const digest = (source) => createHash('sha256').update(source).digest('hex');
+
+// These bundles are required by the first real query/hover, never by sidebar activation.
+const searchEngine = () => require('./search.cjs');
 
 function isHidden(uri) {
   const path = vscode.workspace.getWorkspaceFolder(uri)
@@ -18,7 +20,7 @@ function isHidden(uri) {
 function highlightRanges(doc, query) {
   const format = formatOf(doc);
   if (!format) return [];
-  return findInMath(doc.getText(), format, query, LIMIT).map(({ start, end }) =>
+  return searchEngine().findInMath(doc.getText(), format, query, LIMIT).map(({ start, end }) =>
     new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
 }
 const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
@@ -76,7 +78,8 @@ async function previewMatch(hit) {
   const doc = await vscode.workspace.openTextDocument(hit.uri);
   const source = doc.getText();
   if (digest(source) !== hit.digest) return { changed: true };
-  return renderPreview(mathPreviewInput(source, hit.formula, hit.start, hit.end));
+  const input = searchEngine().mathPreviewInput(source, hit.formula, hit.start, hit.end);
+  return input ? require('./preview.cjs').renderPreview(input) : {};
 }
 
 async function collectMatches(query, ignoreHidden, token, activeDoc) {
@@ -84,6 +87,8 @@ async function collectMatches(query, ignoreHidden, token, activeDoc) {
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
     : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', undefined, undefined, token);
+  if (token.isCancellationRequested) return;
+  const { findInMath } = searchEngine();
   uris.sort((a,b) => a.path.localeCompare(b.path));
   for (const uri of uris) {
     if (token.isCancellationRequested) return;

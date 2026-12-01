@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { queryError } from './search.mjs';
+import { queryError } from './query.mjs';
 
 const ID = 'findInMath.sidebar';
 
@@ -20,7 +20,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
         webview.options = { enableScripts: true, localResourceRoots: [media] };
         const asset = (name) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
         let running, hits = [], latest = -1;
-        let options, highlightTimer;
+        let options, highlightTimer, needsRefresh = false;
         const decorated = new Set();
         const activeKey = () => vscode.window.activeTextEditor?.document.uri.toString();
         const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
@@ -58,17 +58,35 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
         }
 
         const events = [
-          view.onDidChangeVisibility(refreshHighlights),
+          view.onDidChangeVisibility(() => {
+            if (!view.visible && running) {
+              needsRefresh = true;
+              running.cancel();
+            }
+            if (view.visible && needsRefresh) {
+              needsRefresh = false;
+              hits = [];
+              void webview.postMessage({ type: 'refresh' });
+            }
+            refreshHighlights();
+          }),
           vscode.window.onDidChangeVisibleTextEditors(refreshHighlights),
           vscode.window.onDidChangeActiveTextEditor(() => {
             const next = activeKey();
-            if (next !== target && currentOnly()) refreshResults();
+            if (next !== target && currentOnly()) {
+              if (view.visible) refreshResults();
+              else if (options) needsRefresh = true;
+            }
             target = next;
             refreshHighlights();
           }),
           vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
-            if (!view.visible || !options || !contentChanges.length ||
-                !vscode.window.visibleTextEditors.some((editor) => editor.document === document)) return;
+            if (!options || !contentChanges.length || !formatOf(document)) return;
+            if (!view.visible) {
+              if (!currentOnly() || document.uri.toString() === activeKey()) needsRefresh = true;
+              return;
+            }
+            if (!vscode.window.visibleTextEditors.some((editor) => editor.document === document)) return;
             clearTimeout(highlightTimer);
             highlightTimer = setTimeout(refreshHighlights, 240);
           }),
@@ -158,6 +176,6 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
 <script src="${asset('sidebar.js')}"></script>
 </body></html>`;
       },
-    }),
+    }, { webviewOptions: { retainContextWhenHidden: true } }),
   );
 }

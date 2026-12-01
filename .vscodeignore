@@ -4,8 +4,11 @@
 !THIRD_PARTY_NOTICES.md
 !dist/
 !dist/extension.cjs
-!dist/extension.cjs.LEGAL.txt
 !media/
 !media/*.svg
 !media/*.css
 !media/*.js
+!dist/search.cjs
+!dist/search.cjs.LEGAL.txt
+!dist/preview.cjs
+!dist/preview.cjs.LEGAL.txt

@@ -1,6 +1,7 @@
 import { parseMinimal, parseMathMinimal } from '@unified-latex/unified-latex-util-parse';
 import { parse, postprocess, preprocess } from 'micromark';
 import { math } from 'micromark-extension-math';
+import { queryError } from './query.mjs';
 
 const mathNodes = new Set(['inlinemath', 'displaymath', 'mathenv']);
 const mathEnvs = /^(?:math|displaymath|equation|eqnarray|align|alignat|flalign|gather|multline|split|aligned|alignedat|gathered|cases|[bBpPvV]?matrix)\*?$/;
@@ -19,10 +20,7 @@ const greek = new Map(Object.entries({
   Ψ:'Psi', Ω:'Omega', ϵ:'varepsilon', ϑ:'vartheta', ϕ:'varphi', ϱ:'varrho',
 }));
 
-export function queryError(query) {
-  return /^(?:\\[A-Za-z]+|\\[^\s]|[^\s])$/u.test(query) ? undefined
-    : 'Enter one symbol (k, δ, ≤) or one LaTeX command (\\delta).';
-}
+export { queryError };
 
 function markdownFormulas(source) {
   const formulas = [];

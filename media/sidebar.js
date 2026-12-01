@@ -194,4 +194,7 @@ window.addEventListener('message', ({ data }) => {
   });
 });
 
-if (input.value) run();
+if (input.value) {
+  // Let a newly created webview paint the search field before restoring results.
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (id === 0) run(); }));
+}
