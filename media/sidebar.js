@@ -350,10 +350,13 @@ window.addEventListener('message', ({ data }) => {
       name.className = 'file-name';
       const split = file.lastIndexOf('/');
       name.textContent = split < 0 ? file : file.slice(split + 1);
+      const directory = document.createElement('span');
+      directory.className = 'directory';
+      directory.textContent = split < 0 ? '' : file.slice(0, split);
       const count = document.createElement('span');
       count.className = 'count';
       count.textContent = String(total);
-      heading.append(name, count);
+      heading.append(name, directory, count);
       group.append(heading);
       for (const { entry, index } of ownEntries) group.append(createResultRow(entry, index, depth + 1));
       for (const childEl of childNodes) group.append(childEl);
