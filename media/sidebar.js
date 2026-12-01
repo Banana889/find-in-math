@@ -178,6 +178,12 @@ results.addEventListener('click', (event) => {
 });
 
 window.addEventListener('message', ({ data }) => {
+  if (data?.type === 'setQuery' && typeof data.query === 'string') {
+    input.value = data.query;
+    input.focus();
+    input.select();
+    return run();
+  }
   if (data?.type === 'refresh') return run();
   if (data?.type === 'preview') return renderHover(data);
   if (data?.type !== 'results' || data.id !== id) return;
@@ -225,6 +231,7 @@ window.addEventListener('message', ({ data }) => {
   results.replaceChildren(fragment);
 });
 
+vscode.postMessage({ type: 'ready' });
 if (input.value) {
   // Let a newly created webview paint the search field before restoring results.
   requestAnimationFrame(() => requestAnimationFrame(() => { if (id === 0) run(); }));

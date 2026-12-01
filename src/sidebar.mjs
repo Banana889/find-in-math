@@ -9,12 +9,23 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
     borderWidth: '1px', borderStyle: 'solid',
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
   });
+  let activeWebview, pendingQuery;
   context.subscriptions.push(
     decoration,
-    vscode.commands.registerCommand('findInMath.openSidebar', () => vscode.commands.executeCommand(ID + '.focus')),
+    vscode.commands.registerCommand('findInMath.openSidebar', async () => {
+      const editor = vscode.window.activeTextEditor;
+      const selection = editor?.document.getText(editor.selection);
+      const query = selection && !/[\r\n]/.test(selection) ? selection.slice(0, 256) : undefined;
+      await vscode.commands.executeCommand(ID + '.focus');
+      if (query) {
+        if (activeWebview) void activeWebview.postMessage({ type: 'setQuery', query });
+        else pendingQuery = query;
+      }
+    }),
     vscode.window.registerWebviewViewProvider(ID, {
       resolveWebviewView(view) {
         const { webview } = view;
+        activeWebview = webview;
         const media = vscode.Uri.joinPath(context.extensionUri, 'media');
         webview.options = { enableScripts: true, localResourceRoots: [media] };
         const asset = (name) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
@@ -111,6 +122,14 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           }),
         ];
         const listener = webview.onDidReceiveMessage(async (msg) => {
+          if (msg?.type === 'ready') {
+            if (pendingQuery) {
+              const query = pendingQuery;
+              pendingQuery = undefined;
+              await webview.postMessage({ type: 'setQuery', query });
+            }
+            return;
+          }
           if (msg?.type === 'preview') {
             const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
             if (!hit || !Number.isSafeInteger(msg.request)) return;
@@ -170,6 +189,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           }
         });
         view.onDidDispose(() => {
+          if (activeWebview === webview) activeWebview = undefined;
           running?.cancel();
           listener.dispose();
           events.forEach((entry) => entry.dispose());
