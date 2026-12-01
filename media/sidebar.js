@@ -7,7 +7,7 @@ const replaceAllBtn = document.querySelector('#replaceAll');
 const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
-  ignoreCase: document.querySelector('#ignoreCase'),
+  matchCase: document.querySelector('#matchCase'),
 };
 const status = document.querySelector('#status');
 const results = document.querySelector('#results');
@@ -115,7 +115,7 @@ const state = vscode.getState() ?? {};
 const options = {
   ignoreHidden: state.ignoreHidden !== false,
   currentFile: state.currentFile === true,
-  ignoreCase: state.ignoreCase === true,
+  matchCase: state.matchCase === true,
 };
 let id = 0;
 let timer;

@@ -177,7 +177,7 @@ export function registerSidebar(context, {
           }
           if (msg?.type !== 'search' || !Number.isSafeInteger(msg.id) ||
               typeof msg.query !== 'string' || typeof msg.ignoreHidden !== 'boolean' || typeof msg.currentFile !== 'boolean') return;
-          const ignoreCase = msg.ignoreCase === true;
+          const ignoreCase = msg.matchCase !== true;
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
@@ -241,7 +241,7 @@ export function registerSidebar(context, {
     <div class="search-fields">
       <form role="search">
         <input id="queryInput" type="search" aria-label="Search LaTeX and Markdown formulas" placeholder="Search formulas" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
-        <button id="ignoreCase" type="button" class="input-toggle" aria-pressed="false" title="Ignore Case">Aa</button>
+        <button id="matchCase" type="button" class="input-toggle" aria-pressed="false" title="Match Case">Aa</button>
       </form>
       <div id="replaceRow" hidden>
         <input id="replaceInput" type="text" aria-label="Replace" placeholder="Replace" maxlength="256" spellcheck="false" autocomplete="off">
