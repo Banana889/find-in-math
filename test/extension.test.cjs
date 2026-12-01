@@ -131,6 +131,14 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   await receive({ type: 'open', id: 2, index: 0 });
   assert.deepEqual(shown, []);
 
+  await receive({ type: 'preview', id: 2, index: 0, request: 8 });
+  assert.equal(messages.at(-1).type, 'results');
+  await receive({ type: 'preview', id: 3, index: 0, request: 9 });
+  assert.deepEqual(
+    { type: messages.at(-1).type, request: messages.at(-1).request, highlighted: messages.at(-1).highlighted },
+    { type: 'preview', request: 9, highlighted: true },
+  );
+  assert.match(messages.at(-1).html, /<mstyle class="preview-hit"><mi>k<\/mi>/);
   // A newly opened document may have a different object and version, but identical text.
   reopen = document('/paper.tex', 'latex', docs[0].getText());
   reopen.version = 7;

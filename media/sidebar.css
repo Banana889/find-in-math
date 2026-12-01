@@ -97,3 +97,27 @@ button:focus-visible, summary:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
 }
+
+#preview {
+  position: fixed;
+  inset-inline: 8px;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  overflow: auto;
+  padding: 7px 10px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-sideBar-background));
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  border-radius: 4px;
+  box-shadow: 0 2px 7px var(--vscode-widget-shadow);
+}
+#preview math { font-size: 1.18em; white-space: nowrap; }
+#preview .preview-hit {
+  background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 181, 61, .4));
+  outline: 1px solid var(--vscode-editor-findMatchHighlightBorder, var(--vscode-contrastActiveBorder, transparent));
+  border-radius: 2px;
+}
+#preview code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.preview-note { color: var(--vscode-descriptionForeground); margin-block: 3px; }

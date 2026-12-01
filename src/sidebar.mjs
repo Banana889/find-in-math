@@ -3,7 +3,7 @@ import { queryError } from './search.mjs';
 
 const ID = 'findInMath.sidebar';
 
-export function registerSidebar(context, { collectMatches, revealMatch, highlightRanges, isHidden, formatOf, limit }) {
+export function registerSidebar(context, { collectMatches, revealMatch, previewMatch, highlightRanges, isHidden, formatOf, limit }) {
   const decoration = vscode.window.createTextEditorDecorationType({
     backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'),
     borderColor: new vscode.ThemeColor('editor.findMatchHighlightBorder'),
@@ -74,6 +74,16 @@ export function registerSidebar(context, { collectMatches, revealMatch, highligh
           }),
         ];
         const listener = webview.onDidReceiveMessage(async (msg) => {
+          if (msg?.type === 'preview') {
+            const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
+            if (!hit || !Number.isSafeInteger(msg.request)) return;
+            let result;
+            try { result = await previewMatch(hit); }
+            catch { result = {}; }
+            if (msg.id !== latest || hits[msg.index] !== hit) return;
+            await webview.postMessage({ type: 'preview', id: msg.id, request: msg.request, ...result });
+            return;
+          }
           if (msg?.type === 'open') {
             const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
             if (hit) {
@@ -144,6 +154,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, highligh
   <div id="status" role="status"></div>
 </header>
 <div id="results" aria-label="Search results"></div>
+<div id="preview" role="tooltip" hidden></div>
 <script src="${asset('sidebar.js')}"></script>
 </body></html>`;
       },

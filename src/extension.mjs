@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
-import { findInMath, queryError } from './search.mjs';
+import { findInMath, mathPreviewInput, queryError } from './search.mjs';
+import { renderPreview } from './preview.mjs';
 import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
@@ -71,6 +72,13 @@ async function revealMatch(hit) {
   await vscode.window.showTextDocument(doc, { selection: hit.range, preview: true });
 }
 
+async function previewMatch(hit) {
+  const doc = await vscode.workspace.openTextDocument(hit.uri);
+  const source = doc.getText();
+  if (digest(source) !== hit.digest) return { changed: true };
+  return renderPreview(mathPreviewInput(source, hit.formula, hit.start, hit.end));
+}
+
 async function collectMatches(query, ignoreHidden, token, activeDoc) {
   const items = [];
   let skipped = 0;
@@ -99,7 +107,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc) {
         const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
         items.push({
           label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
-          uri, range, file, digest: fingerprint, symbol: source.slice(start, end),
+          uri, range, file, formula, start, end, digest: fingerprint, symbol: source.slice(start, end),
           before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
           after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < boundary ? '…' : ''),
         });
@@ -113,7 +121,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc) {
 }
 
 export function activate(context) {
-  registerSidebar(context, { collectMatches, revealMatch, highlightRanges, isHidden, formatOf, limit: LIMIT });
+  registerSidebar(context, { collectMatches, revealMatch, previewMatch, highlightRanges, isHidden, formatOf, limit: LIMIT });
   for (const [id, workspace] of [['findInMath.currentFile', false], ['findInMath.workspace', true]]) {
     context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
       try {

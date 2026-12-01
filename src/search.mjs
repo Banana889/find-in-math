@@ -32,7 +32,7 @@ function markdownFormulas(source) {
   for (const [event, token] of events) {
     const { type, start, end } = token;
     if (type === 'mathText' || type === 'mathFlow') {
-      if (event === 'enter') current = { start: start.offset, end: end.offset, parts: [] };
+      if (event === 'enter') current = { start: start.offset, end: end.offset, parts: [], kind: type };
       else if (current) {
         formulas.push(current);
         current = undefined;
@@ -55,6 +55,27 @@ function mathSource(source, region) {
     cursor = end;
   }
   return result;
+}
+
+// The parser already identified the formula; only remove its outer delimiters.
+export function mathPreviewInput(source, { start, end, kind, parts }, hitStart, hitEnd) {
+  if (end - start > 4096) return;
+  let latex;
+  if (parts) {
+    latex = mathSource(source, { start, parts });
+  } else {
+    const leading = source.slice(start, start + 2);
+    const edge = kind === 'group' ? 1
+      : kind === 'inlinemath' || kind === 'displaymath' ? (leading === '$$' || leading.startsWith('\\') ? 2 : 1)
+      : 0;
+    start += edge;
+    latex = source.slice(start, end - edge);
+  }
+  if (hitStart < start || hitEnd > start + latex.length) return;
+  return {
+    latex, from: hitStart - start, to: hitEnd - start,
+    displayMode: kind !== 'mathText' && kind !== 'inlinemath' && kind !== 'group',
+  };
 }
 
 export function findInMath(source, format, query, limit = Infinity) {
@@ -81,7 +102,7 @@ export function findInMath(source, format, query, limit = Infinity) {
       const ownMath = mathNodes.has(type) || (type === 'environment' && mathEnvs.test(env ?? ''));
       const forceMath = ownMath || (type === 'group' && pending === 'math');
       const scoped = forceMath || (inMath && !(type === 'group' && pending === 'text'));
-      const formula = forceMath ? { start, end } : region;
+      const formula = forceMath ? { start, end, kind: type } : region;
 
       if (type === 'macro') {
         if (inMath && targets.has(source.slice(start, end))) hits.push({ start, end, formula: region });
