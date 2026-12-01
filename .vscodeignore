@@ -12,3 +12,5 @@
 !dist/search.cjs.LEGAL.txt
 !dist/preview.cjs
 !dist/preview.cjs.LEGAL.txt
+!media/icon.png
+!README.zh-CN.md

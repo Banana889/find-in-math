@@ -1,16 +1,51 @@
 # Find in Math
 
-在 VS Code 里搜索公式源码里的任意片段。不会修改文件。
+<img src="media/icon.png" alt="Find in Math: a blue M and yellow magnifier over Markdown and TeX files" width="96" align="right">
 
-点击活动栏的 **Find in Math** 图标，或点击原生搜索侧栏标题处的 **M**，打开 Find in Math 侧栏。也可按 ⌥⇧⌘F（Windows/Linux：Ctrl+Alt+Shift+F）。
+A VS Code extension that searches **only inside math formulas** in LaTeX and Markdown. Find a literal fragment, preview the rendered formula, and jump straight to the matched source.
 
-- 输入例如 `k_1`、`1-\lambda` 或 `x + y`，只在公式里找原文。**Ignore Hidden** 默认排除点号开头的文件和目录；**Current File** 只查当前活动编辑器中的文件，切换编辑器时会更新。
-- 结果按文件分组，滚动时输入框固定在上方，文件标题在该组内置顶。可见编辑器中会高亮匹配项，点击结果会跳到对应源码位置。悬停结果（或用键盘聚焦）可查看 KaTeX 渲染的整条公式；高亮对应的那一次命中。不支持渲染的自定义宏会显示高亮的原文，无法单独标记的结构命令会同时显示原文命中。打开文件夹时搜索工作区，否则搜索当前 .tex、.md 或 .markdown 文件。工作区搜索沿用 VS Code 默认的文件排除设置。
-- VS Code 的扩展接口不能在原生搜索框内加开关；Find in Math 侧栏和原生搜索各自保留。旧的 **Find in Math: Current File** 与 **Find in Math: Workspace** 命令仍可使用。
+For example, search for `1-\lambda` in a project that contains:
 
-- 按原文匹配，区分大小写，保留输入中的空格。不做正则、宏展开、Unicode 与 LaTeX 命令互换或数学等价判断。
-- LaTeX 使用 [unified-latex](https://github.com/siefkenj/unified-latex) 识别美元、圆括号和方括号分隔的公式与常用 equation / align 系列环境。跳过注释和原样代码。
-- Markdown 使用 [micromark-extension-math](https://github.com/micromark/micromark-extension-math) 识别美元符号数学语法，再用 unified-latex 解析公式内容。跳过行内代码和代码块；非美元符号的 Markdown 数学方言（如 math 围栏、\\[…\\]）暂不支持。
-- 扩展不联网，不运行 TeX。自定义语法或编辑中未完成的公式可能无法解析。
+```markdown
+The expression 1-\lambda is mentioned in the prose.
+The spectral gap is $1-\lambda_2(P)$.
+```
 
-开发：Node.js 22+；运行 npm ci、npm test；按 F5 可在扩展宿主中调试（先 npm run build）。运行 npm run package 生成 VSIX，再用 VS Code 的 Extensions: Install from VSIX… 本地安装。
+Only the second line matches.
+
+[中文说明](README.zh-CN.md)
+
+## Install
+
+The extension targets **VS Code 1.85+** on desktop. Build a local package with Node.js 22 or newer:
+
+```sh
+npm ci
+npm test
+npm run package
+```
+
+In VS Code, run **Extensions: Install from VSIX…** and select the generated `find-in-math-<version>.vsix`.
+
+## Use
+
+1. Open **Find in Math** from the Activity Bar, click **M** in the standard Search view's title bar, or press **⌥⇧⌘F** on macOS (**Ctrl+Alt+Shift+F** on Windows/Linux).
+2. Type any fragment of the formula source, such as `k_1`, `1-\lambda`, or `x + y`. The search is literal and case-sensitive; spacing matters.
+3. Results are grouped by file, with a sticky heading while scrolling. Hover to preview the rendered formula, or click to select the match in the source. Matching text is also highlighted in visible editors.
+
+**Current File** limits the search to the active editor. **Ignore Hidden** (on by default) excludes dot-prefixed files and folders. Otherwise the extension searches the open workspace; with no workspace, it searches the active file. The extension uses a dedicated sidebar rather than replacing VS Code's standard search.
+
+## Supported syntax
+
+- **LaTeX** (`.tex`): inline math, display math, and common environments such as `equation` and `align`.
+- **Markdown** (`.md`, `.markdown`): dollar-delimited inline and display math. Code spans and code fences are excluded; non-dollar dialects, including `math` fences, are not supported.
+- Comments are excluded. Matching is on source text, so `δ` and `\delta` are different searches. There is no regex, macro expansion, or algebraic equivalence matching.
+- KaTeX renders hover previews locally. If a fragment cannot be highlighted in the rendered formula, the exact match is shown in the source excerpt. Unsupported formulas fall back to source.
+
+The extension does not send document contents over the network, modify files, or run TeX.
+
+## Development
+
+Run `npm ci` and `npm test`. Run `npm run build`, then press **F5** in VS Code to launch an Extension Development Host.
+
+The math boundaries are parsed by [unified-latex](https://github.com/siefkenj/unified-latex) and [micromark-extension-math](https://github.com/micromark/micromark-extension-math); previews use [KaTeX](https://katex.org/). See [third-party notices](THIRD_PARTY_NOTICES.md).

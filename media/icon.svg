@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>Find in Math</title>
+  <g transform="translate(3.2 3.6) scale(.9)" stroke-linejoin="miter">
+    <path d="M5 14h25l8 8v30H5z" fill="#F4F6F9" stroke="#B9C3D0" stroke-width="1.8"/>
+    <path d="M30 14v8h8" stroke="#B9C3D0" stroke-width="1.8"/>
+    <path d="M24 21h23l10 10v28H24z" fill="#FCFDFE" stroke="#C2CBD7" stroke-width="1.8"/>
+    <path d="M47 21v10h10z" fill="#EDF2F7" stroke="#C2CBD7" stroke-width="1.8"/>
+    <g fill="#98A3B2" font-family="Arial, Helvetica, sans-serif" font-size="7.5" font-weight="400" text-anchor="middle">
+      <text x="14.5" y="46.3">MD</text>
+      <text x="40.5" y="56.1">TEX</text>
+    </g>
+  </g>
+  <path d="M10 34V8h5.3l7.2 9.9L29.7 8H35v12.6h-5.7v-4.9l-6.8 9-6.8-9V34z" fill="#3974CF"/>
+  <path d="m49.6 33.7 8 8" stroke="#D7A33E" stroke-width="5.2" stroke-linecap="round"/>
+  <circle cx="42.3" cy="26.4" r="10.1" fill="#FCFDFE" stroke="#D7A33E" stroke-width="4.6"/>
+</svg>
