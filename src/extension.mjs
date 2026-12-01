@@ -193,21 +193,67 @@ function buildTexGraph(texSources) {
   return { children, roots };
 }
 
-async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false, texTree = false) {
+function collectProjectRoots(graph, start, texSources) {
+  const parents = new Map();
+  for (const [parent, children] of Object.entries(graph.children)) {
+    for (const child of children) {
+      let list = parents.get(child);
+      if (!list) parents.set(child, (list = []));
+      list.push(parent);
+    }
+  }
+  const visited = new Set();
+  const roots = [];
+  const queue = [start];
+  while (queue.length) {
+    const cur = queue.shift();
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    const ps = parents.get(cur);
+    if (!ps?.length) {
+      roots.push(cur);
+    } else {
+      for (const p of ps) {
+        if (!visited.has(p)) queue.push(p);
+      }
+    }
+  }
+  if (!roots.length) roots.push(start);
+  roots.sort((a, b) => Number(texSources.get(b)?.hasDocClass) - Number(texSources.get(a)?.hasDocClass) || a.localeCompare(b));
+  return roots;
+}
+
+function collectReachable(graph, starts) {
+  const reachable = new Set();
+  const queue = [...starts];
+  while (queue.length) {
+    const cur = queue.shift();
+    if (reachable.has(cur)) continue;
+    reachable.add(cur);
+    for (const child of graph.children[cur] ?? []) {
+      if (!reachable.has(child)) queue.push(child);
+    }
+  }
+  return reachable;
+}
+
+async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false, texTree = false, currentTexDoc = undefined) {
   const items = [];
   let skipped = 0;
+  const needGraph = texTree || Boolean(currentTexDoc);
+  const glob = currentTexDoc ? '**/*.tex' : '**/*.{tex,md,markdown}';
   const uris = activeDoc ? [activeDoc.uri]
-    : await vscode.workspace.findFiles('**/*.{tex,md,markdown}', EXCLUDE_GLOB, undefined, token);
+    : await vscode.workspace.findFiles(glob, EXCLUDE_GLOB, undefined, token);
   if (token.isCancellationRequested) return;
   const { findInMath } = searchEngine();
   const needleLower = ignoreCase ? query.toLowerCase() : undefined;
   const openDocs = new Map((vscode.workspace.textDocuments ?? []).map((doc) => [doc.uri.toString(), doc]));
-  const texSources = texTree ? new Map() : undefined;
+  const texSources = needGraph ? new Map() : undefined;
+  const cachedDocs = [];
   uris.sort((a, b) => a.path.localeCompare(b.path));
   for (const uri of uris) {
     if (token.isCancellationRequested) return;
-    if (items.length >= LIMIT) break;
-    if (ignoreHidden && isHidden(uri)) continue;
+    if (ignoreHidden && isHidden(uri) && (!currentTexDoc || uri.toString() !== currentTexDoc.uri.toString())) continue;
     try {
       const doc = activeDoc ?? openDocs.get(uri.toString());
       let source, format, positionAt;
@@ -223,10 +269,16 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
         source = decoder.decode(bytes);
       }
       const file = vscode.workspace.asRelativePath(uri);
+      const normFile = normalizeRel(file);
       if (texSources && format === 'latex') {
         const cleaned = stripTexComments(source);
-        texSources.set(normalizeRel(file), { cleaned, hasDocClass: TEX_DOCCLASS_RE.test(cleaned) });
+        texSources.set(normFile, { cleaned, hasDocClass: TEX_DOCCLASS_RE.test(cleaned) });
       }
+      if (currentTexDoc) {
+        cachedDocs.push({ uri, file, normFile, source, format, positionAt });
+        continue;
+      }
+      if (items.length >= LIMIT) continue;
       if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
       const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
       if (!matches.length) continue;
@@ -251,8 +303,54 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
       console.warn('[find-in-math] Could not search a document:', error?.name ?? 'Error');
     }
   }
-  const texGraph = texSources?.size ? buildTexGraph(texSources) : undefined;
-  if (!token.isCancellationRequested) return { items, skipped, texGraph };
+  let texGraph = texSources?.size ? buildTexGraph(texSources) : undefined;
+  if (currentTexDoc) {
+    const rootRel = normalizeRel(vscode.workspace.asRelativePath(currentTexDoc.uri));
+    if (!texSources.has(rootRel)) {
+      const source = currentTexDoc.getText();
+      const cleaned = stripTexComments(source);
+      texSources.set(rootRel, { cleaned, hasDocClass: TEX_DOCCLASS_RE.test(cleaned) });
+      cachedDocs.unshift({
+        uri: currentTexDoc.uri, file: vscode.workspace.asRelativePath(currentTexDoc.uri),
+        normFile: rootRel, source, format: 'latex', positionAt: (offset) => currentTexDoc.positionAt(offset),
+      });
+      texGraph = buildTexGraph(texSources);
+    }
+    const projectRoots = texGraph ? collectProjectRoots(texGraph, rootRel, texSources) : [rootRel];
+    const reachable = texGraph ? collectReachable(texGraph, projectRoots) : new Set([rootRel]);
+    if (texGraph) texGraph = { children: texGraph.children, roots: projectRoots };
+    for (const entry of cachedDocs) {
+      if (token.isCancellationRequested) return;
+      if (items.length >= LIMIT) break;
+      if (!reachable.has(entry.normFile)) continue;
+      try {
+        const { uri, file, source, format } = entry;
+        if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
+        const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
+        if (!matches.length) continue;
+        const positionAt = entry.positionAt ?? createPositionAt(source);
+        const fingerprint = digest(source);
+        for (const { start, end, formula } of matches) {
+          const pos = positionAt(start);
+          const range = new vscode.Range(pos, positionAt(end));
+          const lo = Math.max(formula.start, start - 48);
+          const boundary = formula.end;
+          const hi = Math.min(boundary, end + 64);
+          const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
+          items.push({
+            label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
+            uri, range, file, formula, start, end, digest: fingerprint, symbol: source.slice(start, end),
+            before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
+            after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < boundary ? '…' : ''),
+          });
+        }
+      } catch (error) {
+        skipped++;
+        console.warn('[find-in-math] Could not search a document:', error?.name ?? 'Error');
+      }
+    }
+  }
+  if (!token.isCancellationRequested) return { items, skipped, texGraph: texTree ? texGraph : undefined };
 }
 
 export function activate(context) {

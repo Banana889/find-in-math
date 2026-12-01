@@ -59,10 +59,16 @@ button { background: transparent; cursor: pointer; }
 }
 #filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 #filters button {
-  border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 3px;
-  padding: 2px 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0;
 }
+#filters button svg { display: block; pointer-events: none; }
 #filters button[aria-pressed="true"] {
   color: var(--vscode-inputOption-activeForeground, var(--vscode-input-foreground));
   background: var(--vscode-inputOption-activeBackground);
@@ -90,8 +96,8 @@ summary::before { content: '›'; flex: none; font-size: 17px; line-height: 1; }
 details[open] > summary::before { transform: rotate(90deg); }
 summary span { overflow: hidden; text-overflow: ellipsis; }
 .folder-name { font-weight: 500; flex: 0 1 auto; }
-.file-name { flex: 0 1 auto; }
-.directory { color: var(--vscode-descriptionForeground); flex: 1; }
+.file-name { font-weight: 600; flex: 0 1 auto; }
+.directory { color: var(--vscode-descriptionForeground); opacity: .72; font-weight: 400; font-size: .92em; flex: 1; }
 .count {
   margin-left: auto;
   flex: none;

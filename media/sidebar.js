@@ -7,6 +7,7 @@ const replaceAllBtn = document.querySelector('#replaceAll');
 const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
+  currentTex: document.querySelector('#currentTex'),
   texTree: document.querySelector('#texTree'),
   matchCase: document.querySelector('#matchCase'),
   wholeSymbol: document.querySelector('#wholeSymbol'),
@@ -117,6 +118,7 @@ const state = vscode.getState() ?? {};
 const options = {
   ignoreHidden: state.ignoreHidden !== false,
   currentFile: state.currentFile === true,
+  currentTex: state.currentTex === true && state.currentFile !== true,
   texTree: state.texTree === true,
   matchCase: state.matchCase === true,
   wholeSymbol: state.wholeSymbol === true,
@@ -219,12 +221,18 @@ input.addEventListener('input', (event) => {
   if (!event.isComposing) run(250);
 });
 input.addEventListener('compositionend', () => run(250));
+const syncAllFilters = () => {
+  for (const [name, button] of Object.entries(filters)) {
+    button.setAttribute('aria-pressed', String(options[name]));
+  }
+};
+syncAllFilters();
 for (const [name, button] of Object.entries(filters)) {
-  const sync = () => button.setAttribute('aria-pressed', String(options[name]));
-  sync();
   button.addEventListener('click', () => {
     options[name] = !options[name];
-    sync();
+    if (name === 'currentFile' && options.currentFile) options.currentTex = false;
+    if (name === 'currentTex' && options.currentTex) options.currentFile = false;
+    syncAllFilters();
     run();
   });
 }

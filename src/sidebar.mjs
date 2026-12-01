@@ -36,6 +36,7 @@ export function registerSidebar(context, {
         const decorated = new Set();
         const activeKey = () => vscode.window.activeTextEditor?.document.uri.toString();
         const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
+        const tracksActive = () => currentOnly() || options?.currentTex;
         let target = activeKey();
 
         function refreshHighlights(onlyDoc, precomputed) {
@@ -76,7 +77,7 @@ export function registerSidebar(context, {
         }
 
         function refreshResults() {
-          if (!view.visible || !options || !currentOnly()) return;
+          if (!view.visible || !options || !tracksActive()) return;
           hits = [];
           running?.cancel();
           void webview.postMessage({ type: 'refresh' });
@@ -98,7 +99,7 @@ export function registerSidebar(context, {
           vscode.window.onDidChangeVisibleTextEditors(refreshHighlights),
           vscode.window.onDidChangeActiveTextEditor(() => {
             const next = activeKey();
-            if (next !== target && currentOnly()) {
+            if (next !== target && tracksActive()) {
               if (view.visible) refreshResults();
               else if (options) needsRefresh = true;
             }
@@ -180,6 +181,7 @@ export function registerSidebar(context, {
           const ignoreCase = msg.matchCase !== true;
           const wholeSymbol = msg.wholeSymbol === true;
           const texTree = msg.texTree === true;
+          const currentTex = msg.currentTex === true && !msg.currentFile;
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
@@ -189,11 +191,15 @@ export function registerSidebar(context, {
           const error = query.length > 256 ? 'Use at most 256 characters.' : '';
           const send = (status, rows = [], texGraph) => webview.postMessage({ type: 'results', id, status, rows, texGraph });
           options = !error && query.trim()
-            ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden, ignoreCase, wholeSymbol }
+            ? { query, currentFile: msg.currentFile, currentTex, ignoreHidden: msg.ignoreHidden, ignoreCase, wholeSymbol }
             : undefined;
           if (error || !query.trim()) {
             refreshHighlights();
             return send(error);
+          }
+          if (currentTex && (!active || formatOf(active) !== 'latex')) {
+            refreshHighlights();
+            return send('Open a LaTeX file.');
           }
           if (local && (!active || !formatOf(active))) {
             refreshHighlights();
@@ -205,7 +211,12 @@ export function registerSidebar(context, {
           }
           const request = running = new vscode.CancellationTokenSource();
           try {
-            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined, ignoreCase, wholeSymbol, texTree);
+            const result = await collectMatches(
+              query, msg.ignoreHidden, request.token,
+              local && !currentTex ? active : undefined,
+              ignoreCase, wholeSymbol, texTree,
+              currentTex ? active : undefined,
+            );
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
             refreshHighlights(undefined, hits);
@@ -255,9 +266,10 @@ export function registerSidebar(context, {
     </div>
   </div>
   <div id="filters" aria-label="Search filters">
-    <button id="hidden" type="button" aria-pressed="true" title="Ignore files and folders whose names start with a dot">Ignore Hidden</button>
-    <button id="current" type="button" aria-pressed="false" title="Search only in the active editor">Current File</button>
-    <button id="texTree" type="button" aria-pressed="false" title="Group LaTeX results by \\input/\\include hierarchy">TeX Tree</button>
+    <button id="hidden" type="button" aria-pressed="true" aria-label="Ignore Hidden" title="Ignore Hidden: skip dot-files and dot-folders"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l12 12"/><path d="M6.4 6.5a2.2 2.2 0 0 0 3.1 3.1"/><path d="M9.9 11.4A6.7 6.7 0 0 1 8 11.7c-3.2 0-5.7-2.2-6.7-3.7a11 11 0 0 1 2.4-2.5"/><path d="M6.3 4.4A6.5 6.5 0 0 1 8 4.3c3.2 0 5.7 2.2 6.7 3.7a10.6 10.6 0 0 1-1.9 2.2"/></svg></button>
+    <button id="current" type="button" aria-pressed="false" aria-label="Current File" title="Current File: search only the active editor"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h5.5L13 5.5V14H4z"/><path d="M9.5 2v3.5H13"/></svg></button>
+    <button id="currentTex" type="button" aria-pressed="false" aria-label="Current TeX" title="Current TeX: search the entire LaTeX tree of the active .tex file"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4" rx=".8"/><rect x="9" y="5.5" width="5" height="3.5" rx=".8"/><rect x="9" y="10.5" width="5" height="3.5" rx=".8"/><path d="M4.5 6v6.2H9M4.5 7.2H9"/></svg></button>
+    <button id="texTree" type="button" aria-pressed="false" aria-label="TeX Tree" title="TeX Tree: group LaTeX results by \\input/\\include hierarchy"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3h11M5.5 7h8M8.5 11h5M3.5 3v8M3.5 7h2M6.5 7v4h2"/></svg></button>
   </div>
   <div id="status" role="status"></div>
 </header>
