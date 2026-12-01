@@ -8,6 +8,7 @@ const filters = {
   ignoreHidden: document.querySelector('#hidden'),
   currentFile: document.querySelector('#current'),
   matchCase: document.querySelector('#matchCase'),
+  wholeSymbol: document.querySelector('#wholeSymbol'),
 };
 const status = document.querySelector('#status');
 const results = document.querySelector('#results');
@@ -116,6 +117,7 @@ const options = {
   ignoreHidden: state.ignoreHidden !== false,
   currentFile: state.currentFile === true,
   matchCase: state.matchCase === true,
+  wholeSymbol: state.wholeSymbol === true,
 };
 let id = 0;
 let timer;

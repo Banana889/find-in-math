@@ -95,3 +95,12 @@ $x+yz$ $X + YZ$`;
   assert.deepEqual(slices(source, 'latex', ''), []);
   assert.deepEqual(slices(source, 'latex', ' '), []);
 });
+test('wholeSymbol matches only complete AST subtrees', () => {
+  const source = String.raw`$B + B_0 + B^2 + B_{0} + \frac{B}{2} + \delta + \delta_1 + \deltax$`;
+  const whole = (q) => findInMath(source, 'latex', q, Infinity, { wholeSymbol: true }).map(({ start, end }) => source.slice(start, end));
+  assert.deepEqual(whole('B'), ['B', 'B']);
+  assert.deepEqual(whole('B_0'), ['B_0']);
+  assert.deepEqual(whole('B_{0}'), ['B_{0}']);
+  assert.deepEqual(whole(String.raw`\delta`), [String.raw`\delta`]);
+  assert.deepEqual(whole('delta'), []);
+});

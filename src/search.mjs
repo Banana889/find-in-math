@@ -61,7 +61,7 @@ export function mathPreviewInput(source, { start, end, kind, parts }, hitStart, 
 
 const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
-export function findInMath(source, format, query, limit = Infinity, { ignoreCase = false } = {}) {
+export function findInMath(source, format, query, limit = Infinity, { ignoreCase = false, wholeSymbol = false } = {}) {
   if (!query.trim() || limit <= 0) return [];
   const hits = [];
   const pattern = ignoreCase ? new RegExp(query.replace(REGEXP_SPECIAL, '\\$&'), 'gi') : undefined;
@@ -86,6 +86,52 @@ export function findInMath(source, format, query, limit = Infinity, { ignoreCase
     }
     collectExclusions(nodes);
 
+    let validSpans;
+    if (wholeSymbol) {
+      validSpans = new Set();
+      function collectValidSpans(children) {
+        let i = 0;
+        while (i < children.length) {
+          const node = children[i];
+          const { type, content, position } = node;
+          const env = typeof node.env === 'string' ? node.env : node.env?.content;
+          if (type === 'whitespace' || type === 'comment' || type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) {
+            i++;
+            continue;
+          }
+          if (!position) {
+            if (Array.isArray(content)) collectValidSpans(content);
+            i++;
+            continue;
+          }
+          const atomStart = base + position.start.offset;
+          let atomEnd = base + position.end.offset;
+          let j = i + 1;
+          while (j < children.length) {
+            let k = j;
+            while (k < children.length && children[k].type === 'whitespace') k++;
+            const op = children[k];
+            if (op?.type === 'macro' && (op.content === '_' || op.content === '^')) {
+              let arg = k + 1;
+              while (arg < children.length && children[arg].type === 'whitespace') arg++;
+              const argNode = children[arg];
+              if (argNode?.position) {
+                atomEnd = base + argNode.position.end.offset;
+                if (Array.isArray(argNode.content)) collectValidSpans(argNode.content);
+                j = arg + 1;
+                continue;
+              }
+            }
+            break;
+          }
+          validSpans.add(`${atomStart}:${atomEnd}`);
+          if (Array.isArray(content)) collectValidSpans(content);
+          i = j;
+        }
+      }
+      collectValidSpans(nodes);
+    }
+
     let firstExclusion = 0;
     for (const [lo, hi] of spans) {
       // Search only the original source, not the padded Markdown used for parsing.
@@ -100,6 +146,10 @@ export function findInMath(source, format, query, limit = Infinity, { ignoreCase
             pattern.lastIndex = Math.max(match.index + 1, exclusions[firstExclusion][1] - lo);
             continue;
           }
+          if (validSpans && !validSpans.has(`${start}:${end}`)) {
+            pattern.lastIndex = match.index + 1;
+            continue;
+          }
           hits.push({ start, end, formula });
           if (hits.length >= limit) return;
         }
@@ -110,6 +160,10 @@ export function findInMath(source, format, query, limit = Infinity, { ignoreCase
           while (exclusions[firstExclusion]?.[1] <= start) firstExclusion++;
           if (exclusions[firstExclusion]?.[0] < end) {
             offset = segment.indexOf(query, exclusions[firstExclusion][1] - lo);
+            continue;
+          }
+          if (validSpans && !validSpans.has(`${start}:${end}`)) {
+            offset = segment.indexOf(query, offset + 1);
             continue;
           }
           hits.push({ start, end, formula });

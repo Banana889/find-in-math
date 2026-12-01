@@ -35,12 +35,12 @@ function isHidden(uri) {
   return path.split(/[\\/]/).some((part) => part.startsWith('.') && part.length > 1);
 }
 
-function highlightRanges(doc, query, ignoreCase = false) {
+function highlightRanges(doc, query, ignoreCase = false, wholeSymbol = false) {
   const format = formatOf(doc);
   if (!format) return [];
   const source = doc.getText();
   if (ignoreCase ? !source.toLowerCase().includes(query.toLowerCase()) : !source.includes(query)) return [];
-  return searchEngine().findInMath(source, format, query, LIMIT, { ignoreCase }).map(({ start, end }) =>
+  return searchEngine().findInMath(source, format, query, LIMIT, { ignoreCase, wholeSymbol }).map(({ start, end }) =>
     new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
 }
 const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
@@ -138,7 +138,7 @@ async function previewMatch(hit) {
   return input ? require('./preview.cjs').renderPreview(input) : {};
 }
 
-async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false) {
+async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false) {
   const items = [];
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
@@ -167,7 +167,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
         source = decoder.decode(bytes);
       }
       if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
-      const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase });
+      const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
       if (!matches.length) continue;
       if (!positionAt) positionAt = createPositionAt(source);
       const file = vscode.workspace.asRelativePath(uri);
