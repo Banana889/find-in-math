@@ -30,7 +30,15 @@ test('unsupported commands fall back; rendered markup cannot produce document li
   const structural = preview(String.raw`$\frac{k}{2}$`, 'latex', String.raw`\frac`);
   assert.equal(structural.highlighted, false);
   assert.match(structural.html, /<mfrac>/);
-  assert.deepEqual(preview(String.raw`$\unknownCommand+k$`, 'latex', 'k'), {});
+  const unknown = preview(String.raw`$\unknownCommand+k$`, 'latex', 'k', 1);
+  assert.equal(unknown.highlighted, true);
+  assert.match(unknown.html, /<mstyle class="preview-hit"><mi>k<\/mi>/);
+  const custom = renderPreview({
+    ...mathPreviewInput(String.raw`$\Unif\{0,1\}$`, { start: 0, end: 14, kind: 'inlinemath' }, 7, 8),
+    macros: { '\\Unif': '\\operatorname{Unif}' },
+  });
+  assert.equal(custom.highlighted, true);
+  assert.match(custom.html, /Unif/);
   const unsafe = preview(String.raw`$\href{https://example.invalid}{k}+k$`, 'latex', 'k', 1);
   const partial = preview(String.raw`$x+\lambda$`, 'latex', 'ambda');
   assert.equal(partial.highlighted, false);

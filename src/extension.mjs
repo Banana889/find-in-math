@@ -131,12 +131,87 @@ async function replaceAllMatches(hits, replacement) {
   return { applied, count: hits.length, files: byFile.size };
 }
 
+function readBalancedBraces(text, startIndex) {
+  let i = startIndex;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== '{') return null;
+  let depth = 0;
+  const contentStart = i + 1;
+  for (; i < text.length; i++) {
+    if (text[i] === '\\') { i++; continue; }
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}') {
+      depth--;
+      if (depth === 0) return { content: text.slice(contentStart, i), next: i + 1 };
+    }
+  }
+  return null;
+}
+
+function extractTexMacros(source) {
+  const docStart = source.indexOf('\\begin{document}');
+  const preamble = stripTexComments((docStart >= 0 ? source.slice(0, docStart) : source).slice(0, 65536));
+  const macros = {};
+  const opRe = /\\DeclareMathOperator(\*?)\s*\{\s*(\\[A-Za-z]+)\s*\}/g;
+  for (let m; (m = opRe.exec(preamble));) {
+    const body = readBalancedBraces(preamble, opRe.lastIndex);
+    if (body) macros[m[2]] = `\\operatorname${m[1]}{${body.content}}`;
+  }
+  const cmdRe = /\\(?:re|provide)?newcommand\*?\s*(?:\{\s*(\\[A-Za-z]+)\s*\}|(\\[A-Za-z]+))\s*(?:\[\s*\d+\s*\])?(?!\s*\[)/g;
+  for (let m; (m = cmdRe.exec(preamble));) {
+    const name = m[1] || m[2];
+    const body = readBalancedBraces(preamble, cmdRe.lastIndex);
+    if (body) macros[name] = body.content;
+  }
+  return macros;
+}
+
+const macroCache = new Map();
+async function loadPreviewMacros(doc, source) {
+  if (formatOf(doc) !== 'latex') return undefined;
+  const key = doc.uri.toString();
+  const fp = digest(source);
+  const cached = macroCache.get(key);
+  if (cached && cached.fp === fp) return cached.macros;
+  const macros = extractTexMacros(source);
+  if (!TEX_DOCCLASS_RE.test(source) && vscode.workspace.workspaceFolders?.length) {
+    try {
+      const uris = await vscode.workspace.findFiles('**/*.tex', EXCLUDE_GLOB, 200);
+      const openDocs = new Map((vscode.workspace.textDocuments ?? []).map((d) => [d.uri.toString(), d]));
+      const texSources = new Map();
+      const rawSources = new Map();
+      for (const uri of uris) {
+        try {
+          const d = openDocs.get(uri.toString());
+          const text = d ? d.getText() : decoder.decode(await vscode.workspace.fs.readFile(uri));
+          const norm = normalizeRel(vscode.workspace.asRelativePath(uri));
+          rawSources.set(norm, text);
+          const cleaned = stripTexComments(text);
+          texSources.set(norm, { cleaned, hasDocClass: TEX_DOCCLASS_RE.test(cleaned) });
+        } catch { /* ignore unreadable */ }
+      }
+      const graph = buildTexGraph(texSources);
+      const selfRel = normalizeRel(vscode.workspace.asRelativePath(doc.uri));
+      const roots = collectProjectRoots(graph, selfRel, texSources);
+      for (const rootRel of roots) {
+        const rootText = rawSources.get(rootRel);
+        if (rootText) Object.assign(macros, extractTexMacros(rootText));
+      }
+    } catch { /* fallback to local macros */ }
+  }
+  if (macroCache.size > 32) macroCache.clear();
+  macroCache.set(key, { fp, macros });
+  return Object.keys(macros).length ? macros : undefined;
+}
+
 async function previewMatch(hit) {
   const doc = await vscode.workspace.openTextDocument(hit.uri);
   const source = doc.getText();
   if (digest(source) !== hit.digest) return { changed: true };
   const input = searchEngine().mathPreviewInput(source, hit.formula, hit.start, hit.end);
-  return input ? require('./preview.cjs').renderPreview(input) : {};
+  if (!input) return {};
+  const macros = await loadPreviewMacros(doc, source);
+  return require('./preview.cjs').renderPreview(macros ? { ...input, macros } : input);
 }
 
 const TEX_INCLUDE_RE = /\\(?:(sub)?import\s*\{([^}]+)\}\s*\{([^}]+)\}|(?:input|include|subfile)\s*\{([^}]+)\})/g;

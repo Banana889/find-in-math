@@ -2,9 +2,24 @@ import katex from 'katex';
 
 export function renderPreview(input) {
   if (!input) return {};
-  const { latex, from, to, displayMode } = input;
-  const opts = { displayMode, output: 'mathml', trust: false, strict: 'ignore', maxExpand: 250, maxSize: 12 };
-  const render = (text) => katex.renderToString(String.raw`\def\label#1{}` + text, opts);
+  const { latex, from, to, displayMode, macros } = input;
+  const localMacros = macros ? { ...macros } : {};
+  const opts = {
+    displayMode, output: 'mathml', trust: false, strict: 'ignore',
+    maxExpand: 250, maxSize: 12, macros: localMacros,
+  };
+  const render = (text) => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        return katex.renderToString(String.raw`\def\label#1{}` + text, opts);
+      } catch (error) {
+        const match = /Undefined control sequence:\s*(\\[A-Za-z]+)/.exec(error?.message ?? '');
+        if (!match || localMacros[match[1]]) throw error;
+        localMacros[match[1]] = `\\operatorname{${match[1].slice(1)}}`;
+      }
+    }
+    return katex.renderToString(String.raw`\def\label#1{}` + text, { ...opts, throwOnError: false });
+  };
   const before = latex.slice(0, from);
   const hit = latex.slice(from, to);
   const after = latex.slice(to);
