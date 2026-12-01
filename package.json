@@ -1,6 +1,6 @@
 {
   "name": "find-in-math",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Search for symbols only inside LaTeX and Markdown math, with exact source jumps.",
   "main": "./dist/extension.cjs",
   "scripts": {

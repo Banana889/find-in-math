@@ -3,8 +3,15 @@ import { queryError } from './search.mjs';
 
 const ID = 'findInMath.sidebar';
 
-export function registerSidebar(context, collectMatches, revealMatch, limit) {
+export function registerSidebar(context, { collectMatches, revealMatch, highlightRanges, isHidden, formatOf, limit }) {
+  const decoration = vscode.window.createTextEditorDecorationType({
+    backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'),
+    borderColor: new vscode.ThemeColor('editor.findMatchHighlightBorder'),
+    borderWidth: '1px', borderStyle: 'solid',
+    rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+  });
   context.subscriptions.push(
+    decoration,
     vscode.commands.registerCommand('findInMath.openSidebar', () => vscode.commands.executeCommand(ID + '.focus')),
     vscode.window.registerWebviewViewProvider(ID, {
       resolveWebviewView(view) {
@@ -13,6 +20,59 @@ export function registerSidebar(context, collectMatches, revealMatch, limit) {
         webview.options = { enableScripts: true, localResourceRoots: [media] };
         const asset = (name) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
         let running, hits = [], latest = -1;
+        let options, highlightTimer;
+        const decorated = new Set();
+        const activeKey = () => vscode.window.activeTextEditor?.document.uri.toString();
+        const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
+        let target = activeKey();
+
+        function refreshHighlights() {
+          clearTimeout(highlightTimer);
+          const visible = new Set(vscode.window.visibleTextEditors);
+          for (const editor of decorated) {
+            if (!visible.has(editor)) decorated.delete(editor);
+            else if (!view.visible || !options || (currentOnly() && editor.document.uri.toString() !== activeKey())) {
+              editor.setDecorations(decoration, []);
+              decorated.delete(editor);
+            }
+          }
+          if (!view.visible || !options) return;
+          for (const editor of visible) {
+            const doc = editor.document;
+            if (currentOnly() && doc.uri.toString() !== activeKey()) continue;
+            let ranges = [];
+            try {
+              if (!options.ignoreHidden || !isHidden(doc.uri)) ranges = highlightRanges(doc, options.query);
+            } catch { /* Unparseable files have no highlights. */ }
+            if (ranges.length || decorated.has(editor)) editor.setDecorations(decoration, ranges);
+            if (ranges.length) decorated.add(editor);
+            else decorated.delete(editor);
+          }
+        }
+
+        function refreshResults() {
+          if (!view.visible || !options || !currentOnly()) return;
+          hits = [];
+          running?.cancel();
+          void webview.postMessage({ type: 'refresh' });
+        }
+
+        const events = [
+          view.onDidChangeVisibility(refreshHighlights),
+          vscode.window.onDidChangeVisibleTextEditors(refreshHighlights),
+          vscode.window.onDidChangeActiveTextEditor(() => {
+            const next = activeKey();
+            if (next !== target && currentOnly()) refreshResults();
+            target = next;
+            refreshHighlights();
+          }),
+          vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+            if (!view.visible || !options || !contentChanges.length ||
+                !vscode.window.visibleTextEditors.some((editor) => editor.document === document)) return;
+            clearTimeout(highlightTimer);
+            highlightTimer = setTimeout(refreshHighlights, 240);
+          }),
+        ];
         const listener = webview.onDidReceiveMessage(async (msg) => {
           if (msg?.type === 'open') {
             const hit = msg.id === latest && Number.isSafeInteger(msg.index) && hits[msg.index];
@@ -23,23 +83,26 @@ export function registerSidebar(context, collectMatches, revealMatch, limit) {
             return;
           }
           if (msg?.type !== 'search' || !Number.isSafeInteger(msg.id) ||
-              typeof msg.query !== 'string' || typeof msg.math !== 'boolean') return;
+              typeof msg.query !== 'string' || typeof msg.ignoreHidden !== 'boolean' || typeof msg.currentFile !== 'boolean') return;
           const id = latest = msg.id;
           running?.cancel();
           hits = [];
           const query = msg.query.trim();
           const active = vscode.window.activeTextEditor?.document;
-          const local = !vscode.workspace.workspaceFolders?.length;
+          const local = msg.currentFile || !vscode.workspace.workspaceFolders?.length;
           const error = query && (
             (query.length > 256 && 'Use at most 256 characters.') ||
-            (msg.math && queryError(query)) ||
-            (local && !active && 'Open a folder or a LaTeX or Markdown file.')
+            queryError(query)
           );
           const send = (status, rows = []) => webview.postMessage({ type: 'results', id, status, rows });
+          options = !error && query ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden } : undefined;
+          refreshHighlights();
           if (error || !query) return send(error || '');
+          if (local && (!active || !formatOf(active))) return send('Open a LaTeX or Markdown file.');
+          if (local && msg.ignoreHidden && isHidden(active.uri)) return send('Current file is hidden. Turn off Ignore Hidden to search it.');
           const request = running = new vscode.CancellationTokenSource();
           try {
-            const result = await collectMatches(query, msg.math, request.token, local ? active : undefined);
+            const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined);
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
             const rows = hits.map(({ file, before, symbol, after, description }) => ({ file, before, symbol, after, description }));
@@ -56,6 +119,11 @@ export function registerSidebar(context, collectMatches, revealMatch, limit) {
         view.onDidDispose(() => {
           running?.cancel();
           listener.dispose();
+          events.forEach((entry) => entry.dispose());
+          clearTimeout(highlightTimer);
+          for (const editor of decorated) {
+            if (vscode.window.visibleTextEditors.includes(editor)) editor.setDecorations(decoration, []);
+          }
         });
         webview.html = `<!doctype html>
 <html lang="en"><head>
@@ -65,11 +133,16 @@ export function registerSidebar(context, collectMatches, revealMatch, limit) {
 <link rel="stylesheet" href="${asset('sidebar.css')}">
 <title>Find in Math</title>
 </head><body>
-<form role="search">
-  <input type="search" aria-label="Search LaTeX and Markdown" placeholder="Search symbols" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
-  <button id="math" type="button" aria-label="Find in Math" aria-pressed="true" title="Only search inside math formulas">M</button>
-</form>
-<div id="status" role="status"></div>
+<header>
+  <form role="search">
+    <input type="search" aria-label="Search LaTeX and Markdown formulas" placeholder="Search formulas" maxlength="256" spellcheck="false" autocomplete="off" autofocus>
+  </form>
+  <div id="filters" aria-label="Search filters">
+    <button id="hidden" type="button" aria-pressed="true" title="Ignore files and folders whose names start with a dot">Ignore Hidden</button>
+    <button id="current" type="button" aria-pressed="false" title="Search only in the active editor">Current File</button>
+  </div>
+  <div id="status" role="status"></div>
+</header>
 <div id="results" aria-label="Search results"></div>
 <script src="${asset('sidebar.js')}"></script>
 </body></html>`;

@@ -1,10 +1,13 @@
 const vscode = acquireVsCodeApi();
 const input = document.querySelector('input');
-const toggle = document.querySelector('#math');
+const filters = {
+  ignoreHidden: document.querySelector('#hidden'),
+  currentFile: document.querySelector('#current'),
+};
 const status = document.querySelector('#status');
 const results = document.querySelector('#results');
 const state = vscode.getState() ?? {};
-let math = state.math !== false;
+const options = { ignoreHidden: state.ignoreHidden !== false, currentFile: state.currentFile === true };
 let id = 0;
 let timer;
 input.value = state.query ?? '';
@@ -13,15 +16,11 @@ function run(delay = 0) {
   clearTimeout(timer);
   const current = ++id;
   const query = input.value;
-  vscode.setState({ query, math });
+  vscode.setState({ query, ...options });
   results.replaceChildren();
   status.textContent = query.trim() ? 'Searching…' : '';
-  timer = setTimeout(() => vscode.postMessage({ type: 'search', id: current, query, math }), delay);
-}
-
-function showMode() {
-  toggle.setAttribute('aria-pressed', String(math));
-  input.placeholder = math ? 'Search symbols' : 'Search text in .tex and .md';
+  results.scrollTop = 0;
+  timer = setTimeout(() => vscode.postMessage({ type: 'search', id: current, query, ...options }), delay);
 }
 
 document.querySelector('form').addEventListener('submit', (event) => {
@@ -30,15 +29,21 @@ document.querySelector('form').addEventListener('submit', (event) => {
 });
 input.addEventListener('input', (event) => { if (!event.isComposing) run(250); });
 input.addEventListener('compositionend', () => run(250));
-toggle.addEventListener('click', () => {
-  math = !math;
-  showMode();
-  run();
-});
+for (const [name, button] of Object.entries(filters)) {
+  const sync = () => button.setAttribute('aria-pressed', String(options[name]));
+  sync();
+  button.addEventListener('click', () => {
+    options[name] = !options[name];
+    sync();
+    run();
+  });
+}
 
 window.addEventListener('message', ({ data }) => {
+  if (data?.type === 'refresh') return run();
   if (data?.type !== 'results' || data.id !== id) return;
-  status.textContent = data.status;
+  status.textContent = data.rows.length
+    ? `${data.status} in ${new Set(data.rows.map(({ file }) => file)).size} file(s)` : data.status;
   results.replaceChildren();
   const files = new Map();
   data.rows.forEach(({ file, before, symbol, after, description }, index) => {
@@ -46,10 +51,19 @@ window.addEventListener('message', ({ data }) => {
       const group = document.createElement('details');
       group.open = true;
       const heading = document.createElement('summary');
-      heading.textContent = file;
+      const split = file.lastIndexOf('/');
+      const name = document.createElement('span');
+      name.className = 'file-name';
+      name.textContent = file.slice(split + 1);
+      const directory = document.createElement('span');
+      directory.className = 'directory';
+      directory.textContent = split < 0 ? '' : file.slice(0, split);
+      const count = document.createElement('span');
+      count.className = 'count';
       heading.title = file;
+      heading.append(name, directory, count);
       group.append(heading);
-      files.set(file, group);
+      files.set(file, { group, count, matches: 0 });
       results.append(group);
     }
     const row = document.createElement('button');
@@ -62,9 +76,10 @@ window.addEventListener('message', ({ data }) => {
     location.className = 'location';
     row.append(location, before, hit, after);
     row.addEventListener('click', () => vscode.postMessage({ type: 'open', id: data.id, index }));
-    files.get(file).append(row);
+    const item = files.get(file);
+    item.group.append(row);
+    item.count.textContent = ++item.matches;
   });
 });
 
-showMode();
 if (input.value) run();

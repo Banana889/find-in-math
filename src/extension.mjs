@@ -1,9 +1,26 @@
+import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
 import { findInMath, queryError } from './search.mjs';
 import { registerSidebar } from './sidebar.mjs';
 
 const LIMIT = 2000;
-const displaySpace = (text) => text.replace(/\s+/g, ' ').trim();
+const EXCERPT_SPACE = /\s+/g;
+const digest = (source) => createHash('sha256').update(source).digest('hex');
+
+function isHidden(uri) {
+  const path = vscode.workspace.getWorkspaceFolder(uri)
+    ? vscode.workspace.asRelativePath(uri, false)
+    : uri.path.split('/').at(-1);
+  return path.split('/').some((part) => part.startsWith('.') && part.length > 1);
+}
+
+function highlightRanges(doc, query) {
+  const format = formatOf(doc);
+  if (!format) return [];
+  return findInMath(doc.getText(), format, query, LIMIT).map(({ start, end }) =>
+    new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
+}
+const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
 function formatOf(doc) {
   if (/\.tex$/i.test(doc.uri.path) || doc.languageId === 'latex') return 'latex';
   if (/\.(?:md|markdown)$/i.test(doc.uri.path) || doc.languageId === 'markdown') return 'markdown';
@@ -29,7 +46,7 @@ async function search(workspace) {
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification, title: 'Finding symbols in math', cancellable: true,
-  }, (_progress, token) => collectMatches(query.trim(), true, token, workspace ? undefined : active.document));
+  }, (_progress, token) => collectMatches(query.trim(), false, token, workspace ? undefined : active.document));
   if (!result) return;
   const notice = [
     result.items.length >= LIMIT ? `showing up to ${LIMIT} results` : '',
@@ -47,20 +64,14 @@ async function search(workspace) {
 
 async function revealMatch(hit) {
   const doc = await vscode.workspace.openTextDocument(hit.uri);
-  if (doc !== hit.document || doc.version !== hit.version || doc.getText(hit.range) !== hit.symbol) {
-    return vscode.window.showInformationMessage('The file changed. Run Find in Math again.');
+  // Closed documents can be reopened as a new object even if their text never changed.
+  if (digest(doc.getText()) !== hit.digest) {
+    return vscode.window.showInformationMessage('The file content changed. Run Find in Math again.');
   }
   await vscode.window.showTextDocument(doc, { selection: hit.range, preview: true });
 }
 
-function* literalMatches(source, query) {
-  for (let start = source.indexOf(query); start !== -1; start = source.indexOf(query, start + query.length)) {
-    const end = start + query.length;
-    yield { start, end, formula: { start: start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1, end: source.indexOf('\n', end) } };
-  }
-}
-
-async function collectMatches(query, math, token, activeDoc) {
+async function collectMatches(query, ignoreHidden, token, activeDoc) {
   const items = [];
   let skipped = 0;
   const uris = activeDoc ? [activeDoc.uri]
@@ -69,26 +80,28 @@ async function collectMatches(query, math, token, activeDoc) {
   for (const uri of uris) {
     if (token.isCancellationRequested) return;
     if (items.length >= LIMIT) break;
+    if (ignoreHidden && isHidden(uri)) continue;
     try {
       const doc = activeDoc ?? await vscode.workspace.openTextDocument(uri);
       const source = doc.getText();
       const format = formatOf(doc);
       if (!format) continue;
       const file = vscode.workspace.asRelativePath(uri);
-      const matches = math ? findInMath(source, format, query, LIMIT - items.length) : literalMatches(source, query);
+      const matches = findInMath(source, format, query, LIMIT - items.length);
+      if (!matches.length) continue;
+      const fingerprint = digest(source);
       for (const { start, end, formula } of matches) {
-        if (items.length >= LIMIT) break;
         const pos = doc.positionAt(start);
         const range = new vscode.Range(pos, doc.positionAt(end));
         const lo = Math.max(formula.start, start - 48);
-        const boundary = formula.end === -1 ? source.length : formula.end;
+        const boundary = formula.end;
         const hi = Math.min(boundary, end + 64);
         const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
         items.push({
           label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
-          uri, range, file, document: doc, version: doc.version, symbol: source.slice(start, end),
-          before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(/\s+/g, ' '),
-          after: source.slice(end, hi).replace(/\s+/g, ' ') + (hi < boundary ? '…' : ''),
+          uri, range, file, digest: fingerprint, symbol: source.slice(start, end),
+          before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
+          after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < boundary ? '…' : ''),
         });
       }
     } catch (error) {
@@ -100,7 +113,7 @@ async function collectMatches(query, math, token, activeDoc) {
 }
 
 export function activate(context) {
-  registerSidebar(context, collectMatches, revealMatch, LIMIT);
+  registerSidebar(context, { collectMatches, revealMatch, highlightRanges, isHidden, formatOf, limit: LIMIT });
   for (const [id, workspace] of [['findInMath.currentFile', false], ['findInMath.workspace', true]]) {
     context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
       try {

@@ -1,9 +1,14 @@
+html, body { height: 100%; }
 body {
-  padding: 0 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin: 0;
   color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
   font: var(--vscode-font-size) var(--vscode-font-family);
 }
+header { padding: 0 8px; flex: none; }
+#results { flex: 1; overflow: auto; min-height: 0; }
 form {
   display: flex;
   align-items: center;
@@ -23,14 +28,13 @@ input {
 }
 input::placeholder { color: var(--vscode-input-placeholderForeground); }
 button { background: transparent; cursor: pointer; }
-#math {
-  border: 1px solid transparent;
+#filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+#filters button {
+  border: 1px solid var(--vscode-input-border, transparent);
   border-radius: 3px;
-  padding: 1px 4px;
-  margin: 1px 2px;
-  font-weight: 600;
+  padding: 2px 5px;
 }
-#math[aria-pressed="true"] {
+#filters button[aria-pressed="true"] {
   color: var(--vscode-inputOption-activeForeground, var(--vscode-input-foreground));
   background: var(--vscode-inputOption-activeBackground);
   border-color: var(--vscode-inputOption-activeBorder);
@@ -44,13 +48,42 @@ summary, .result {
   text-align: left;
   line-height: 22px;
 }
-summary { display: list-item; cursor: pointer; }
+details { position: relative; }
+summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vscode-sideBar-background);
+  cursor: pointer;
+  padding: 0 8px;
+}
+summary::before { content: '›'; flex: none; font-size: 17px; line-height: 1; }
+details[open] > summary::before { transform: rotate(90deg); }
+summary span { overflow: hidden; text-overflow: ellipsis; }
+.file-name { flex: 0 1 auto; }
+.directory { color: var(--vscode-descriptionForeground); flex: 1; }
+.count {
+  margin-left: auto;
+  flex: none;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  border-radius: 8px;
+  padding: 0 5px;
+  line-height: 15px;
+  font-size: .85em;
+}
 .result {
   border: 0;
-  padding: 0 3px 0 14px;
+  padding: 0 8px 0 22px;
   width: 100%;
 }
-.result:hover, summary:hover, #math:hover { background: var(--vscode-list-hoverBackground); }
+.result:hover, #filters button:not([aria-pressed="true"]):hover { background: var(--vscode-list-hoverBackground); }
+summary:hover {
+  background: linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background);
+}
 .location {
   color: var(--vscode-descriptionForeground);
   margin-right: 6px;

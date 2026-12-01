@@ -4,7 +4,7 @@ const Module = require('node:module');
 
 function document(path, languageId, source) {
   return {
-    uri: { path }, languageId, version: 1,
+    uri: { path, toString: () => path }, languageId, version: 1,
     getText: range => range ? source.slice(range.start.offset, range.end.offset) : source,
     positionAt(offset) {
       const lines = source.slice(0, offset).split('\n');
@@ -13,13 +13,24 @@ function document(path, languageId, source) {
   };
 }
 
-test('commands and sidebar search both scopes, toggle math and jump to source', async () => {
+test('search filters, active-editor highlights and jump freshness', async () => {
   const docs = [document('/paper.tex', 'latex', 'k in prose, $k_1$'), document('/notes.md', 'markdown', 'ignore k\n\n$$\nk\n$$')];
   const commands = new Map();
-  const shown = [];
+  const shown = [], notices = [], decorations = [];
+  const events = {};
+  const event = name => handler => { events[name] = handler; return { dispose() {} }; };
+  const editorFor = doc => ({
+    document: doc, selection: { start: { offset: 0 }, end: { offset: 0 } },
+    setDecorations: (_, ranges) => decorations.push([doc.uri.path, ranges.map(range => doc.getText(range))]),
+  });
+  const paper = editorFor(docs[0]), notes = editorFor(docs[1]);
+  let reopen;
+
   let provider, receive, dispose;
   const messages = [];
   const fake = {
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    DecorationRangeBehavior: { ClosedClosed: 1 },
     Uri: { joinPath: (base, part) => base + '/' + part },
     CancellationTokenSource: class {
       token = { isCancellationRequested: false };
@@ -39,7 +50,11 @@ test('commands and sidebar search both scopes, toggle math and jump to source', 
         provider = viewProvider;
         return { dispose() {} };
       },
-      activeTextEditor: { document: docs[0], selection: { start: { offset: 0 }, end: { offset: 0 } } },
+      createTextEditorDecorationType: () => ({ dispose() {} }),
+      onDidChangeVisibleTextEditors: event('editors'),
+      onDidChangeActiveTextEditor: event('active'),
+      activeTextEditor: paper,
+      visibleTextEditors: [paper, notes],
       showInputBox: async () => 'k',
       withProgress: async (_options, work) => work({}, { isCancellationRequested: false }),
       showQuickPick: async items => {
@@ -53,12 +68,14 @@ test('commands and sidebar search both scopes, toggle math and jump to source', 
         shown.push([d.uri.path, actual.start.offset]);
       },
       showErrorMessage: message => assert.fail(message),
-      showInformationMessage: message => assert.fail(message),
+      showInformationMessage: message => notices.push(message),
     },
     workspace: {
       workspaceFolders: [{}],
+      getWorkspaceFolder: () => ({}),
+      onDidChangeTextDocument: event('edit'),
       findFiles: async () => docs.map(doc => doc.uri),
-      openTextDocument: async uri => docs.find(d => d.uri.path === uri.path),
+      openTextDocument: async uri => reopen?.uri.path === uri.path ? reopen : docs.find(d => d.uri.path === uri.path),
       asRelativePath: uri => uri.path.slice(1),
     },
     ProgressLocation: { Notification: 15 },
@@ -86,22 +103,57 @@ test('commands and sidebar search both scopes, toggle math and jump to source', 
     onDidReceiveMessage: handler => { receive = handler; return { dispose() {} }; },
     postMessage: async message => messages.push(message),
   };
-  provider.resolveWebviewView({ webview, onDidDispose: handler => { dispose = handler; } });
-  assert.match(webview.html, /aria-pressed="true"/);
-  assert.match(webview.html, /src="\/extension\/media\/sidebar\.js"/);
-  await receive({ type: 'search', id: 1, query: 'k', math: true });
-  assert.deepEqual(messages.at(-1).rows.map(row => row.description), ['notes.md:4:1', 'paper.tex:1:14']);
-  await receive({ type: 'search', id: 2, query: 'k', math: false });
-  assert.deepEqual(messages.at(-1).rows.map(row => row.description), [
-    'notes.md:1:8', 'notes.md:4:1', 'paper.tex:1:1', 'paper.tex:1:14',
-  ]);
+  const view = {
+    webview, visible: true, onDidChangeVisibility: event('visibility'),
+    onDidDispose: handler => { dispose = handler; },
+  };
+  provider.resolveWebviewView(view);
+  assert.match(webview.html, /id="hidden".*aria-pressed="true"/);
+  assert.match(webview.html, /id="current".*aria-pressed="false"/);
+  assert.doesNotMatch(webview.html, /id="math"/);
+  assert.ok(webview.html.indexOf('</header>') < webview.html.indexOf('id="results"'));
+
+  docs.push(document('/.draft.tex', 'latex', '$k$'), document('/.notes/paper.md', 'markdown', '$k$'));
+  const sidebar = (id, opts = {}) =>
+    receive({ type: 'search', id, query: 'k', ignoreHidden: true, currentFile: false, ...opts });
+  const names = () => messages.at(-1).rows.map(row => row.description);
+  await sidebar(1);
+  assert.deepEqual(names(), ['notes.md:4:1', 'paper.tex:1:14']);
+  assert.deepEqual(decorations.slice(-2), [['/paper.tex', ['k']], ['/notes.md', ['k']]]);
+
+  await sidebar(2, { ignoreHidden: false });
+  assert.deepEqual(new Set(names()), new Set(['.draft.tex:1:2', '.notes/paper.md:1:2', 'notes.md:4:1', 'paper.tex:1:14']));
+
+  await sidebar(3, { currentFile: true });
+  assert.deepEqual(names(), ['paper.tex:1:14']);
+  assert.ok(decorations.some(([path, ranges]) => path === '/notes.md' && ranges.length === 0));
   shown.length = 0;
-  await receive({ type: 'open', id: 1, index: 0 });
+  await receive({ type: 'open', id: 2, index: 0 });
   assert.deepEqual(shown, []);
-  await receive({ type: 'open', id: 2, index: 2 });
-  assert.deepEqual(shown, [['/paper.tex', 0]]);
-  await receive({ type: 'search', id: 3, query: 'k_1', math: true });
-  assert.equal(messages.at(-1).rows.length, 0);
+
+  // A newly opened document may have a different object and version, but identical text.
+  reopen = document('/paper.tex', 'latex', docs[0].getText());
+  reopen.version = 7;
+  await receive({ type: 'open', id: 3, index: 0 });
+  assert.deepEqual(shown, [['/paper.tex', 13]]);
+  assert.deepEqual(notices, []);
+  reopen = document('/paper.tex', 'latex', docs[0].getText() + ' an actual edit');
+  await receive({ type: 'open', id: 3, index: 0 });
+  assert.deepEqual(shown, [['/paper.tex', 13]]);
+  assert.match(notices.at(-1), /file content changed/);
+
+  fake.window.activeTextEditor = notes;
+  events.active();
+  assert.deepEqual(messages.at(-1), { type: 'refresh' });
+  await sidebar(4, { currentFile: true });
+  assert.deepEqual(names(), ['notes.md:4:1']);
+  assert.deepEqual(decorations.at(-1), ['/notes.md', ['k']]);
+  view.visible = false;
+  events.visibility();
+  assert.deepEqual(decorations.at(-1), ['/notes.md', []]);
+  view.visible = true;
+  await sidebar(5, { query: 'k_1' });
+  assert.deepEqual(names(), []);
   assert.ok(messages.at(-1).status);
   dispose();
 });
