@@ -25,7 +25,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
         const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
         let target = activeKey();
 
-        function refreshHighlights() {
+        function refreshHighlights(onlyDoc, precomputed) {
           clearTimeout(highlightTimer);
           const visible = new Set(vscode.window.visibleTextEditors);
           for (const editor of decorated) {
@@ -36,12 +36,25 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
             }
           }
           if (!view.visible || !options) return;
+          let byUri;
+          if (precomputed) {
+            byUri = new Map();
+            for (const hit of precomputed) {
+              const key = hit.uri.toString();
+              let list = byUri.get(key);
+              if (!list) byUri.set(key, (list = []));
+              list.push(hit.range);
+            }
+          }
           for (const editor of visible) {
             const doc = editor.document;
+            if (onlyDoc && doc !== onlyDoc) continue;
             if (currentOnly() && doc.uri.toString() !== activeKey()) continue;
             let ranges = [];
             try {
-              if (!options.ignoreHidden || !isHidden(doc.uri)) ranges = highlightRanges(doc, options.query);
+              if (!options.ignoreHidden || !isHidden(doc.uri)) {
+                ranges = byUri ? (byUri.get(doc.uri.toString()) ?? []) : highlightRanges(doc, options.query);
+              }
             } catch { /* Unparseable files have no highlights. */ }
             if (ranges.length || decorated.has(editor)) editor.setDecorations(decoration, ranges);
             if (ranges.length) decorated.add(editor);
@@ -87,7 +100,7 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
             }
             if (!vscode.window.visibleTextEditors.some((editor) => editor.document === document)) return;
             clearTimeout(highlightTimer);
-            highlightTimer = setTimeout(refreshHighlights, 240);
+            highlightTimer = setTimeout(() => refreshHighlights(document), 240);
           }),
         ];
         const listener = webview.onDidReceiveMessage(async (msg) => {
@@ -120,15 +133,24 @@ export function registerSidebar(context, { collectMatches, revealMatch, previewM
           const error = query.length > 256 ? 'Use at most 256 characters.' : '';
           const send = (status, rows = []) => webview.postMessage({ type: 'results', id, status, rows });
           options = !error && query.trim() ? { query, currentFile: msg.currentFile, ignoreHidden: msg.ignoreHidden } : undefined;
-          refreshHighlights();
-          if (error || !query.trim()) return send(error);
-          if (local && (!active || !formatOf(active))) return send('Open a LaTeX or Markdown file.');
-          if (local && msg.ignoreHidden && isHidden(active.uri)) return send('Current file is hidden. Turn off Ignore Hidden to search it.');
+          if (error || !query.trim()) {
+            refreshHighlights();
+            return send(error);
+          }
+          if (local && (!active || !formatOf(active))) {
+            refreshHighlights();
+            return send('Open a LaTeX or Markdown file.');
+          }
+          if (local && msg.ignoreHidden && isHidden(active.uri)) {
+            refreshHighlights();
+            return send('Current file is hidden. Turn off Ignore Hidden to search it.');
+          }
           const request = running = new vscode.CancellationTokenSource();
           try {
             const result = await collectMatches(query, msg.ignoreHidden, request.token, local ? active : undefined);
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
+            refreshHighlights(undefined, hits);
             const rows = hits.map(({ file, before, symbol, after, description }) => ({ file, before, symbol, after, description }));
             const total = rows.length === limit ? `${limit}+ results` :
               rows.length === 1 ? '1 result' : rows.length ? `${rows.length} results` : 'No results';
