@@ -24,6 +24,7 @@
   "displayName": "Find in Math",
   "publisher": "Banana889",
   "author": "Banana889",
+  "license": "MIT",
   "repository": "https://github.com/Banana889/find-in-math",
   "private": true,
   "engines": {
