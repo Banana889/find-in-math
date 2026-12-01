@@ -22,7 +22,9 @@
     "esbuild": "0.28.2"
   },
   "displayName": "Find in Math",
-  "publisher": "nxc-local",
+  "publisher": "Banana889",
+  "author": "Banana889",
+  "repository": "https://github.com/Banana889/find-in-math",
   "private": true,
   "engines": {
     "vscode": "^1.85.0"
