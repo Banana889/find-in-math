@@ -20,6 +20,8 @@ npm run package
 
 有仓库写入权限时，也可以在 GitHub 点 **Actions → CI → Run workflow** 远端打包。构建成功后，从该次运行的 **Artifacts** 下载 **find-in-math-vsix**，解压即可得到 `.vsix`。产物保留 14 天，不会自动发布 GitHub Release。
 
+要发布 GitHub Release，先更新并提交 `package.json` 和 `package-lock.json` 中的版本，再推送对应标签（例如 `git tag v0.5.2 && git push origin v0.5.2`）。CI 会测试并打包标签指向的提交，然后将带版本号的 VSIX 发布到 [GitHub Releases](https://github.com/Banana889/find-in-math/releases)。
+
 ## 使用
 
 1. 点击活动栏 **Find in Math**，也可点击原生搜索标题栏的 **M**，或按 macOS 的 **⌥⇧⌘F**（Windows/Linux：**Ctrl+Alt+Shift+F**）。

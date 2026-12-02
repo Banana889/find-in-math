@@ -29,6 +29,8 @@ In VS Code, run **Extensions: Install from VSIX…** and select the generated `f
 
 For a remote build, repository maintainers can go to **Actions → CI → Run workflow**. Once it finishes, download **find-in-math-vsix** from the run’s **Artifacts** and unzip it to get the `.vsix`. Artifacts expire after 14 days. This builds an installer without publishing a GitHub Release.
 
+To publish a GitHub Release, bump and commit the version in `package.json` and `package-lock.json`, then push a matching tag (for example, `git tag v0.5.2 && git push origin v0.5.2`). CI tests and packages the tagged commit, then publishes the versioned VSIX to [GitHub Releases](https://github.com/Banana889/find-in-math/releases).
+
 ## Use
 
 1. Open **Find in Math** from the Activity Bar, click **M** in the standard Search view's title bar, or press **⌥⇧⌘F** on macOS (**Ctrl+Alt+Shift+F** on Windows/Linux).

@@ -1,6 +1,6 @@
 {
   "name": "find-in-math",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Find text inside LaTeX and Markdown formulas, with exact source jumps.",
   "main": "./dist/extension.cjs",
   "scripts": {
