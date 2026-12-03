@@ -36,12 +36,51 @@ function isHidden(uri) {
   return path.split(/[\\/]/).some((part) => part.startsWith('.') && part.length > 1);
 }
 
-function highlightRanges(doc, query, ignoreCase = false, wholeSymbol = false) {
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
+const WORD_CHAR = /[A-Za-z0-9_]/;
+
+function findInText(source, query, limit, { ignoreCase = false, wholeSymbol = false } = {}) {
+  if (!query.trim() || limit <= 0) return [];
+  const hits = [];
+  const isBoundary = (start, end) => !wholeSymbol ||
+    ((start === 0 || !WORD_CHAR.test(source[start - 1])) && (end >= source.length || !WORD_CHAR.test(source[end])));
+  if (ignoreCase) {
+    const re = new RegExp(query.replace(REGEXP_SPECIAL, '\\$&'), 'gi');
+    for (let m; (m = re.exec(source));) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (!isBoundary(start, end)) {
+        re.lastIndex = start + 1;
+        continue;
+      }
+      hits.push({ start, end, formula: null });
+      if (hits.length >= limit) break;
+    }
+  } else {
+    for (let offset = source.indexOf(query); offset !== -1;) {
+      const start = offset;
+      const end = start + query.length;
+      if (!isBoundary(start, end)) {
+        offset = source.indexOf(query, offset + 1);
+        continue;
+      }
+      hits.push({ start, end, formula: null });
+      if (hits.length >= limit) break;
+      offset = source.indexOf(query, end);
+    }
+  }
+  return hits;
+}
+
+function highlightRanges(doc, query, ignoreCase = false, wholeSymbol = false, mathOnly = true) {
   const format = formatOf(doc);
   if (!format) return [];
   const source = doc.getText();
   if (ignoreCase ? !source.toLowerCase().includes(query.toLowerCase()) : !source.includes(query)) return [];
-  return searchEngine().findInMath(source, format, query, LIMIT, { ignoreCase, wholeSymbol }).map(({ start, end }) =>
+  const matches = mathOnly
+    ? searchEngine().findInMath(source, format, query, LIMIT, { ignoreCase, wholeSymbol })
+    : findInText(source, query, LIMIT, { ignoreCase, wholeSymbol });
+  return matches.map(({ start, end }) =>
     new vscode.Range(doc.positionAt(start), doc.positionAt(end)));
 }
 const displaySpace = (text) => text.replace(EXCERPT_SPACE, ' ').trim();
@@ -205,6 +244,7 @@ async function loadPreviewMacros(doc, source) {
 }
 
 async function previewMatch(hit) {
+  if (!hit.formula) return {};
   const doc = await vscode.workspace.openTextDocument(hit.uri);
   const source = doc.getText();
   if (digest(source) !== hit.digest) return { changed: true };
@@ -312,7 +352,27 @@ function collectReachable(graph, starts) {
   return reachable;
 }
 
-async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false, texTree = false, currentTexDoc = undefined) {
+function excerptBounds(source, formula, start, end) {
+  if (formula) {
+    return {
+      minBound: formula.start,
+      maxBound: formula.end,
+      lo: Math.max(formula.start, start - 48),
+      hi: Math.min(formula.end, end + 64),
+    };
+  }
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  const nl = source.indexOf('\n', end);
+  const lineEnd = nl === -1 ? source.length : nl;
+  return {
+    minBound: lineStart,
+    maxBound: lineEnd,
+    lo: Math.max(lineStart, start - 48),
+    hi: Math.min(lineEnd, end + 64),
+  };
+}
+
+async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase = false, wholeSymbol = false, texTree = false, currentTexDoc = undefined, mathOnly = true) {
   const items = [];
   let skipped = 0;
   const needGraph = texTree || Boolean(currentTexDoc);
@@ -355,22 +415,22 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
       }
       if (items.length >= LIMIT) continue;
       if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
-      const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
+      const matches = mathOnly
+        ? findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol })
+        : findInText(source, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
       if (!matches.length) continue;
       if (!positionAt) positionAt = createPositionAt(source);
       const fingerprint = digest(source);
       for (const { start, end, formula } of matches) {
         const pos = positionAt(start);
         const range = new vscode.Range(pos, positionAt(end));
-        const lo = Math.max(formula.start, start - 48);
-        const boundary = formula.end;
-        const hi = Math.min(boundary, end + 64);
-        const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
+        const { minBound, maxBound, lo, hi } = excerptBounds(source, formula, start, end);
+        const label = (lo > minBound ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < maxBound ? '…' : '');
         items.push({
           label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
           uri, range, file, formula, start, end, digest: fingerprint, symbol: source.slice(start, end),
-          before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
-          after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < boundary ? '…' : ''),
+          before: (lo > minBound ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
+          after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < maxBound ? '…' : ''),
         });
       }
     } catch (error) {
@@ -406,22 +466,22 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
       try {
         const { uri, file, source, format } = entry;
         if (ignoreCase ? !source.toLowerCase().includes(needleLower) : !source.includes(query)) continue;
-        const matches = findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
+        const matches = mathOnly
+          ? findInMath(source, format, query, LIMIT - items.length, { ignoreCase, wholeSymbol })
+          : findInText(source, query, LIMIT - items.length, { ignoreCase, wholeSymbol });
         if (!matches.length) continue;
         const positionAt = entry.positionAt ?? createPositionAt(source);
         const fingerprint = digest(source);
         for (const { start, end, formula } of matches) {
           const pos = positionAt(start);
           const range = new vscode.Range(pos, positionAt(end));
-          const lo = Math.max(formula.start, start - 48);
-          const boundary = formula.end;
-          const hi = Math.min(boundary, end + 64);
-          const label = (lo > formula.start ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < boundary ? '…' : '');
+          const { minBound, maxBound, lo, hi } = excerptBounds(source, formula, start, end);
+          const label = (lo > minBound ? '…' : '') + displaySpace(source.slice(lo, hi)) + (hi < maxBound ? '…' : '');
           items.push({
             label, description: `${file}:${pos.line + 1}:${pos.character + 1}`,
             uri, range, file, formula, start, end, digest: fingerprint, symbol: source.slice(start, end),
-            before: (lo > formula.start ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
-            after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < boundary ? '…' : ''),
+            before: (lo > minBound ? '…' : '') + source.slice(lo, start).replace(EXCERPT_SPACE, ' '),
+            after: source.slice(end, hi).replace(EXCERPT_SPACE, ' ') + (hi < maxBound ? '…' : ''),
           });
         }
       } catch (error) {

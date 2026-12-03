@@ -47,6 +47,16 @@
         "command": "findInMath.openSidebar",
         "title": "Find in Math: Open Search Sidebar",
         "icon": "media/m.svg"
+      },
+      {
+        "command": "findInMath.disableMathOnly",
+        "title": "Math Only (Click to Search Entire File)",
+        "icon": "media/m.svg"
+      },
+      {
+        "command": "findInMath.enableMathOnly",
+        "title": "Entire File (Click to Search Math Only)",
+        "icon": "media/m-off.svg"
       }
     ],
     "viewsContainers": {
@@ -73,7 +83,21 @@
         "key": "ctrl+alt+shift+f",
         "mac": "cmd+alt+shift+f"
       }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "findInMath.disableMathOnly",
+          "when": "view == findInMath.sidebar && findInMath.mathOnly",
+          "group": "navigation"
+        },
+        {
+          "command": "findInMath.enableMathOnly",
+          "when": "view == findInMath.sidebar && !findInMath.mathOnly",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "icon": "media/icon.png",
   "keywords": [

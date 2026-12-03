@@ -11,9 +11,17 @@ export function registerSidebar(context, {
     borderWidth: '1px', borderStyle: 'solid',
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
   });
-  let activeWebview, pendingQuery;
+  let activeWebview, pendingQuery, mathOnly = true;
+  const setMathOnly = (value) => {
+    mathOnly = value;
+    void vscode.commands.executeCommand('setContext', 'findInMath.mathOnly', mathOnly);
+    if (activeWebview) void activeWebview.postMessage({ type: 'refresh' });
+  };
+  void vscode.commands.executeCommand('setContext', 'findInMath.mathOnly', mathOnly);
   context.subscriptions.push(
     decoration,
+    vscode.commands.registerCommand('findInMath.disableMathOnly', () => setMathOnly(false)),
+    vscode.commands.registerCommand('findInMath.enableMathOnly', () => setMathOnly(true)),
     vscode.commands.registerCommand('findInMath.openSidebar', async () => {
       const editor = vscode.window.activeTextEditor;
       const selection = editor?.document.getText(editor.selection);
@@ -67,7 +75,7 @@ export function registerSidebar(context, {
             let ranges = [];
             try {
               if (!options.ignoreHidden || !isHidden(doc.uri)) {
-                ranges = byUri ? (byUri.get(doc.uri.toString()) ?? []) : highlightRanges(doc, options.query, options.ignoreCase, options.wholeSymbol);
+                ranges = byUri ? (byUri.get(doc.uri.toString()) ?? []) : highlightRanges(doc, options.query, options.ignoreCase, options.wholeSymbol, mathOnly);
               }
             } catch { /* Unparseable files have no highlights. */ }
             if (ranges.length || decorated.has(editor)) editor.setDecorations(decoration, ranges);
@@ -218,6 +226,7 @@ export function registerSidebar(context, {
               local && !currentTex ? active : undefined,
               ignoreCase, wholeSymbol, texTree,
               currentTex ? active : undefined,
+              mathOnly,
             );
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;

@@ -38,7 +38,7 @@ test('search filters, active-editor highlights and jump freshness', async () => 
       dispose() {}
     },
     commands: {
-      executeCommand: async id => assert.equal(id, 'findInMath.sidebar.focus'),
+      executeCommand: async id => assert.ok(id === 'findInMath.sidebar.focus' || id === 'setContext'),
       registerCommand(id, action) {
         commands.set(id, action);
         return { dispose() {} };
