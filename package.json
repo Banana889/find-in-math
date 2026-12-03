@@ -73,16 +73,7 @@
         "key": "ctrl+alt+shift+f",
         "mac": "cmd+alt+shift+f"
       }
-    ],
-    "menus": {
-      "view/title": [
-        {
-          "command": "findInMath.openSidebar",
-          "when": "view == workbench.view.search",
-          "group": "navigation@99"
-        }
-      ]
-    }
+    ]
   },
   "icon": "media/icon.png",
   "keywords": [

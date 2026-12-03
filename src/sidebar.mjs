@@ -99,7 +99,8 @@ export function registerSidebar(context, {
           vscode.window.onDidChangeVisibleTextEditors(refreshHighlights),
           vscode.window.onDidChangeActiveTextEditor(() => {
             const next = activeKey();
-            const sameTexTree = options?.currentTex && !currentOnly() && next && texScope?.has(next);
+            if (!next) return;
+            const sameTexTree = options?.currentTex && !currentOnly() && texScope?.has(next);
             if (next !== target && tracksActive() && !sameTexTree) {
               if (view.visible) refreshResults();
               else if (options) needsRefresh = true;
