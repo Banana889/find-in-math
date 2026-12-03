@@ -379,6 +379,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
     }
   }
   let texGraph = texSources?.size ? buildTexGraph(texSources) : undefined;
+  let texScope;
   if (currentTexDoc) {
     const rootRel = normalizeRel(vscode.workspace.asRelativePath(currentTexDoc.uri));
     if (!texSources.has(rootRel)) {
@@ -393,6 +394,10 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
     }
     const projectRoots = texGraph ? collectProjectRoots(texGraph, rootRel, texSources) : [rootRel];
     const reachable = texGraph ? collectReachable(texGraph, projectRoots) : new Set([rootRel]);
+    texScope = new Set([currentTexDoc.uri.toString()]);
+    for (const entry of cachedDocs) {
+      if (reachable.has(entry.normFile)) texScope.add(entry.uri.toString());
+    }
     if (texGraph) texGraph = { children: texGraph.children, roots: projectRoots };
     for (const entry of cachedDocs) {
       if (token.isCancellationRequested) return;
@@ -425,7 +430,7 @@ async function collectMatches(query, ignoreHidden, token, activeDoc, ignoreCase 
       }
     }
   }
-  if (!token.isCancellationRequested) return { items, skipped, texGraph: texTree ? texGraph : undefined };
+  if (!token.isCancellationRequested) return { items, skipped, texGraph: texTree ? texGraph : undefined, texScope };
 }
 
 export function activate(context) {

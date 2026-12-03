@@ -32,7 +32,7 @@ export function registerSidebar(context, {
         webview.options = { enableScripts: true, localResourceRoots: [media] };
         const asset = (name) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
         let running, hits = [], latest = -1;
-        let options, highlightTimer, refreshTimer, needsRefresh = false;
+        let options, texScope, highlightTimer, refreshTimer, needsRefresh = false;
         const decorated = new Set();
         const activeKey = () => vscode.window.activeTextEditor?.document.uri.toString();
         const currentOnly = () => options?.currentFile || !vscode.workspace.workspaceFolders?.length;
@@ -99,7 +99,8 @@ export function registerSidebar(context, {
           vscode.window.onDidChangeVisibleTextEditors(refreshHighlights),
           vscode.window.onDidChangeActiveTextEditor(() => {
             const next = activeKey();
-            if (next !== target && tracksActive()) {
+            const sameTexTree = options?.currentTex && !currentOnly() && next && texScope?.has(next);
+            if (next !== target && tracksActive() && !sameTexTree) {
               if (view.visible) refreshResults();
               else if (options) needsRefresh = true;
             }
@@ -219,6 +220,7 @@ export function registerSidebar(context, {
             );
             if (!result || request.token.isCancellationRequested) return;
             hits = result.items;
+            texScope = result.texScope;
             refreshHighlights(undefined, hits);
             const rows = hits.map(({ file, before, symbol, after, description }) => ({ file, before, symbol, after, description }));
             const total = rows.length === limit ? `${limit}+ results` :
