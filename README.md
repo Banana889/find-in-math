@@ -2,22 +2,51 @@
 
 <img src="media/icon.png" alt="Find in Math: a blue M and yellow magnifier over Markdown and TeX files" width="96" align="right">
 
-A VS Code extension that searches **only inside math formulas** in LaTeX and Markdown. Find a literal fragment, preview the rendered formula, and jump straight to the matched source.
+Search, preview, and replace **inside math formulas** in LaTeX and Markdown—with local KaTeX hover previews, TeX project tree awareness, and exact source jumps.
 
-For example, search for `1-\lambda` in a project that contains:
+[User Guide](docs/USAGE.md) · [Demo Video](find-in-math-show.mp4) · [中文说明](README.zh-CN.md) · [Changelog](CHANGELOG.md)
+
+![Find in Math demo](docs/demo.gif)
+
+For example, searching for `1-\lambda` in:
 
 ```markdown
 The expression 1-\lambda is mentioned in the prose.
 The spectral gap is $1-\lambda_2(P)$.
 ```
 
-Only the second line matches.
+matches **only the second line**.
 
-[中文说明](README.zh-CN.md)
+## Features
+
+- **Math-only search (with Entire File toggle)**: Searches strictly inside LaTeX and Markdown math environments while skipping prose, comments, and code blocks. Switch to **Entire File** from the view title bar anytime—matches inside math still render with KaTeX!
+- **Local KaTeX hover previews**: Hover any result to see the rendered formula with the exact match highlighted. Automatically loads custom `\newcommand` / `\DeclareMathOperator` macros from your file and TeX project root.
+- **Whole Symbol (`ab`) & Match Case (`Aa`)**: Match complete LaTeX AST subtrees (e.g. `B` without matching `B_0`, `\delta` without matching `\deltax`), toggle case sensitivity, and browse search history with `↑` / `↓`.
+- **LaTeX project awareness**: Use **Current TeX** to scope search to the active `\input` / `\include` project tree, and **TeX Tree** to group results by include hierarchy.
+- **Replace & Replace All**: Expand the replace bar (`›`) to replace individual matches or all matches safely across files.
+- **100% local & fast**: No network requests, no file modification during search, and no TeX installation required.
+
+## Quick Start
+
+1. Open **Find in Math** from the Activity Bar or press **⌥⇧⌘F** on macOS (**Ctrl+Alt+Shift+F** on Windows/Linux).
+2. Type a literal formula fragment such as `1-\lambda`, `k_1`, or `D_{\mathrm{KL}}`.
+3. Hover to preview the rendered formula; click to jump directly to the source.
+
+See the full [User Guide](docs/USAGE.md) for details on every filter, toggle, and workflow, or watch the [full-resolution demo video](find-in-math-show.mp4).
+
+## Supported Syntax
+
+- **LaTeX** (`.tex`): inline math (`$...$`, `\(...\)`), display math (`$$...$$`, `\[...\]`), `\ensuremath{...}`, and standard math environments (`equation`, `align`, `gather`, `cases`, matrices, etc.). Comments and verbatim environments are excluded.
+- **Markdown** (`.md`, `.markdown`): dollar-delimited inline (`$...$`) and display (`$$...$$`) math. Code spans, fenced code blocks, and non-dollar dialects (such as `math` fences) are excluded.
+- Matching is literal (spacing matters; no regex, macro expansion, or algebraic equivalence).
 
 ## Install
 
-The extension targets **VS Code 1.85+** on desktop. Build a local package with Node.js 22 or newer:
+Requires **VS Code 1.85+** on desktop.
+
+- **Marketplace / Open VSX**: Search for **Find in Math** in the Extensions view.
+- **GitHub Releases**: Download the latest `.vsix` from [GitHub Releases](https://github.com/Banana889/find-in-math/releases) and run **Extensions: Install from VSIX…**.
+- **Build from source** (Node.js 22+):
 
 ```sh
 npm ci
@@ -25,31 +54,10 @@ npm test
 npm run package
 ```
 
-In VS Code, run **Extensions: Install from VSIX…** and select the generated `find-in-math-<version>.vsix`.
-
-For a remote build, repository maintainers can go to **Actions → CI → Run workflow**. Once it finishes, download **find-in-math-vsix** from the run’s **Artifacts** and unzip it to get the `.vsix`. Artifacts expire after 14 days. This builds an installer without publishing a GitHub Release.
-
-To publish a GitHub Release, bump and commit the version in `package.json` and `package-lock.json`, then push a matching tag (for example, `git tag v0.5.2 && git push origin v0.5.2`). CI tests and packages the tagged commit, then publishes the versioned VSIX to [GitHub Releases](https://github.com/Banana889/find-in-math/releases).
-
-## Use
-
-1. Open **Find in Math** from the Activity Bar, click **M** in the standard Search view's title bar, or press **⌥⇧⌘F** on macOS (**Ctrl+Alt+Shift+F** on Windows/Linux).
-2. Type any fragment of the formula source, such as `k_1`, `1-\lambda`, or `x + y`. The search is literal and case-sensitive; spacing matters.
-3. Results are grouped by file, with a sticky heading while scrolling. Hover to preview the rendered formula, or click to select the match in the source. Matching text is also highlighted in visible editors.
-
-**Current File** limits the search to the active editor. **Ignore Hidden** (on by default) excludes dot-prefixed files and folders. Otherwise the extension searches the open workspace; with no workspace, it searches the active file. The extension uses a dedicated sidebar rather than replacing VS Code's standard search.
-
-## Supported syntax
-
-- **LaTeX** (`.tex`): inline math, display math, and common environments such as `equation` and `align`.
-- **Markdown** (`.md`, `.markdown`): dollar-delimited inline and display math. Code spans and code fences are excluded; non-dollar dialects, including `math` fences, are not supported.
-- Comments are excluded. Matching is on source text, so `δ` and `\delta` are different searches. There is no regex, macro expansion, or algebraic equivalence matching.
-- KaTeX renders hover previews locally. If a fragment cannot be highlighted in the rendered formula, the exact match is shown in the source excerpt. Unsupported formulas fall back to source.
-
-The extension does not send document contents over the network, modify files, or run TeX.
-
 ## Development
 
 Run `npm ci` and `npm test`. Run `npm run build`, then press **F5** in VS Code to launch an Extension Development Host.
 
-The math boundaries are parsed by [unified-latex](https://github.com/siefkenj/unified-latex) and [micromark-extension-math](https://github.com/micromark/micromark-extension-math); previews use [KaTeX](https://katex.org/). See [third-party notices](THIRD_PARTY_NOTICES.md).
+For maintainers: trigger a remote VSIX build via **Actions → CI → Run workflow** (artifacts expire after 14 days), or bump the version in `package.json` and `package-lock.json` and push a matching `v*` tag (e.g. `git tag v0.5.2 && git push origin v0.5.2`) to publish a GitHub Release.
+
+Math boundaries are parsed by [unified-latex](https://github.com/siefkenj/unified-latex) and [micromark-extension-math](https://github.com/micromark/micromark-extension-math); previews use [KaTeX](https://katex.org/). See [third-party notices](THIRD_PARTY_NOTICES.md).
