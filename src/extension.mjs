@@ -244,12 +244,20 @@ async function loadPreviewMacros(doc, source) {
 }
 
 async function previewMatch(hit) {
-  if (!hit.formula) return {};
   const doc = await vscode.workspace.openTextDocument(hit.uri);
   const source = doc.getText();
-  if (digest(source) !== hit.digest) return { changed: true };
-  const input = searchEngine().mathPreviewInput(source, hit.formula, hit.start, hit.end);
-  if (!input) return {};
+  if (digest(source) !== hit.digest) return { changed: true, plain: !hit.formula };
+  let formula = hit.formula;
+  if (!formula) {
+    const format = formatOf(doc);
+    if (format) {
+      try { formula = searchEngine().findEnclosingFormula(source, format, hit.start, hit.end); }
+      catch { /* Unparseable files fall back to plain source. */ }
+    }
+  }
+  if (!formula) return { plain: true };
+  const input = searchEngine().mathPreviewInput(source, formula, hit.start, hit.end);
+  if (!input) return hit.formula ? {} : { plain: true };
   const macros = await loadPreviewMacros(doc, source);
   return require('./preview.cjs').renderPreview(macros ? { ...input, macros } : input);
 }

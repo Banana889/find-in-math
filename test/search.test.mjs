@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findInMath } from '../src/search.mjs';
+import { findInMath, findEnclosingFormula } from '../src/search.mjs';
 
 function search(source, format, query, limit) {
   return findInMath(source, format, query, limit).map(({ start, end, formula }) => {
@@ -103,4 +103,28 @@ test('wholeSymbol matches only complete AST subtrees', () => {
   assert.deepEqual(whole('B_{0}'), ['B_{0}']);
   assert.deepEqual(whole(String.raw`\delta`), [String.raw`\delta`]);
   assert.deepEqual(whole('delta'), []);
+});
+
+test('findEnclosingFormula detects math regions and excludes prose, comments, and delimiters', () => {
+  const tex = String.raw`k in prose, $k_1$ and \begin{align}x &= k % comment k
+\end{align}`;
+  assert.equal(findEnclosingFormula(tex, 'latex', 0, 1), undefined);
+  const inlinePos = tex.indexOf('k_1');
+  const inlineFormula = findEnclosingFormula(tex, 'latex', inlinePos, inlinePos + 1);
+  assert.ok(inlineFormula);
+  assert.equal(tex.slice(inlineFormula.start, inlineFormula.end), '$k_1$');
+  assert.equal(findEnclosingFormula(tex, 'latex', inlinePos - 1, inlinePos + 1), undefined);
+  const alignHit = tex.indexOf('&= k') + 3;
+  assert.ok(findEnclosingFormula(tex, 'latex', alignHit, alignHit + 1));
+  const commentHit = tex.indexOf('comment k') + 8;
+  assert.equal(findEnclosingFormula(tex, 'latex', commentHit, commentHit + 1), undefined);
+
+  const md = 'prose k and `$k$` and $$k + 1$$';
+  assert.equal(findEnclosingFormula(md, 'markdown', 6, 7), undefined);
+  const codeHit = md.indexOf('`$k$`') + 2;
+  assert.equal(findEnclosingFormula(md, 'markdown', codeHit, codeHit + 1), undefined);
+  const mdMathHit = md.indexOf('$$k') + 2;
+  const mdFormula = findEnclosingFormula(md, 'markdown', mdMathHit, mdMathHit + 1);
+  assert.ok(mdFormula);
+  assert.equal(md.slice(mdFormula.start, mdFormula.end), '$$k + 1$$');
 });

@@ -195,5 +195,20 @@ test('search filters, active-editor highlights and jump freshness', async () => 
   await sidebar(6, { query: 'k', currentFile: false, texTree: true });
   assert.deepEqual(messages.at(-1).texGraph.children['main.tex'], ['sections/b.tex', 'sections/a.tex']);
   assert.equal(messages.at(-1).texGraph.roots[0], 'main.tex');
+
+  // Non-math mode: prose hits return plain preview, while math hits still render with KaTeX.
+  reopen = undefined;
+  fake.window.activeTextEditor = paper;
+  commands.get('findInMath.disableMathOnly')();
+  await sidebar(7, { query: 'k', currentFile: true });
+  assert.deepEqual(names(), ['paper.tex:1:1', 'paper.tex:1:14']);
+  await receive({ type: 'preview', id: 7, index: 0, request: 10 });
+  assert.deepEqual(messages.at(-1), { type: 'preview', id: 7, request: 10, plain: true });
+  await receive({ type: 'preview', id: 7, index: 1, request: 11 });
+  assert.equal(messages.at(-1).type, 'preview');
+  assert.equal(messages.at(-1).highlighted, true);
+  assert.equal(messages.at(-1).plain, undefined);
+  assert.match(messages.at(-1).html, /<mstyle class="preview-hit"><mi>k<\/mi>/);
+  commands.get('findInMath.enableMathOnly')();
   dispose();
 });

@@ -95,8 +95,10 @@ function renderHover(data) {
     const caption = document.createElement('div');
     caption.className = 'preview-note';
     caption.textContent = data.changed ? 'File changed. Search again.' :
-      rendered ? 'Exact match in source' : 'Formula source';
+      rendered ? 'Exact match in source' :
+      data.plain ? 'Source' : 'Formula source';
     const source = document.createElement('code');
+    if (data.plain) source.className = 'preview-plain';
     const hit = document.createElement('mark');
     hit.textContent = symbol;
     source.append(before, hit, after);

@@ -165,4 +165,5 @@ button:focus-visible, summary:focus-visible {
   border-radius: 2px;
 }
 #preview code { overflow-wrap: anywhere; white-space: pre-wrap; }
+#preview code.preview-plain { color: inherit; }
 .preview-note { color: var(--vscode-descriptionForeground); margin-block: 3px; }

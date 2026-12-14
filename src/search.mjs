@@ -61,30 +61,101 @@ export function mathPreviewInput(source, { start, end, kind, parts }, hitStart, 
 
 const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
+function collectExclusions(source, nodes, base) {
+  const exclusions = [];
+  function visit(children) {
+    for (const node of children) {
+      const { type, content, position } = node;
+      const env = typeof node.env === 'string' ? node.env : node.env?.content;
+      if (type === 'comment' || type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) {
+        if (position) {
+          const start = base + position.start.offset;
+          const end = base + position.end.offset;
+          const marker = type === 'comment' ? source.indexOf('%', start) : start;
+          exclusions.push([marker >= start && marker < end ? marker : start, end]);
+        }
+      } else if (Array.isArray(content)) {
+        visit(content);
+      }
+    }
+  }
+  visit(nodes);
+  return exclusions;
+}
+
+function forEachFormula(source, format, visit) {
+  let stop = false;
+  function walk(nodes) {
+    let ensureMath = false;
+    for (const node of nodes) {
+      if (stop) return;
+      const { type, content, position } = node;
+      const env = typeof node.env === 'string' ? node.env : node.env?.content;
+      if (type === 'comment' || type === 'whitespace') continue;
+      const pending = ensureMath;
+      ensureMath = type === 'macro' && content === 'ensuremath';
+      if (type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) continue;
+      if (!Array.isArray(content)) continue;
+      if (position && (mathNodes.has(type) || (type === 'environment' && mathEnvs.test(env ?? '')) ||
+          (type === 'group' && pending))) {
+        const first = content[0]?.position;
+        const last = content.at(-1)?.position;
+        if (!first || !last) continue;
+        const { start, end } = position;
+        if (visit({ start: start.offset, end: end.offset, kind: type }, content,
+          [[first.start.offset, last.end.offset]], 0)) {
+          stop = true;
+          return;
+        }
+      } else {
+        walk(content);
+      }
+    }
+  }
+
+  if (format === 'markdown') {
+    for (const region of markdownFormulas(source)) {
+      if (stop) break;
+      if (!region.parts.length) continue;
+      try {
+        const content = parseMathMinimal(mathSource(source, region));
+        if (visit(region, content, region.parts, region.start)) {
+          stop = true;
+          break;
+        }
+      } catch (error) {
+        if (error.name !== 'SyntaxError') throw error;
+        // A malformed formula must not hide matches in another formula.
+      }
+    }
+  } else if (format === 'latex') {
+    walk(parseMinimal(source).content);
+  } else {
+    throw new TypeError('Unsupported document format.');
+  }
+}
+
+export function findEnclosingFormula(source, format, hitStart, hitEnd) {
+  if (hitStart < 0 || hitEnd <= hitStart || hitEnd > source.length) return;
+  let found;
+  forEachFormula(source, format, (formula, nodes, spans, base) => {
+    if (hitStart < formula.start || hitEnd > formula.end) return false;
+    if (!spans.some(([lo, hi]) => lo <= hitStart && hitEnd <= hi)) return false;
+    const exclusions = collectExclusions(source, nodes, base);
+    if (exclusions.some(([exStart, exEnd]) => exStart < hitEnd && exEnd > hitStart)) return false;
+    found = formula;
+    return true;
+  });
+  return found;
+}
+
 export function findInMath(source, format, query, limit = Infinity, { ignoreCase = false, wholeSymbol = false } = {}) {
   if (!query.trim() || limit <= 0) return [];
   const hits = [];
   const pattern = ignoreCase ? new RegExp(query.replace(REGEXP_SPECIAL, '\\$&'), 'gi') : undefined;
 
-  function matchFormula(formula, nodes, spans, base) {
-    const exclusions = [];
-    function collectExclusions(children) {
-      for (const node of children) {
-        const { type, content, position } = node;
-        const env = typeof node.env === 'string' ? node.env : node.env?.content;
-        if (type === 'comment' || type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) {
-          if (position) {
-            const start = base + position.start.offset;
-            const end = base + position.end.offset;
-            const marker = type === 'comment' ? source.indexOf('%', start) : start;
-            exclusions.push([marker >= start && marker < end ? marker : start, end]);
-          }
-        } else if (Array.isArray(content)) {
-          collectExclusions(content);
-        }
-      }
-    }
-    collectExclusions(nodes);
+  forEachFormula(source, format, (formula, nodes, spans, base) => {
+    const exclusions = collectExclusions(source, nodes, base);
 
     let validSpans;
     if (wholeSymbol) {
@@ -151,7 +222,7 @@ export function findInMath(source, format, query, limit = Infinity, { ignoreCase
             continue;
           }
           hits.push({ start, end, formula });
-          if (hits.length >= limit) return;
+          if (hits.length >= limit) return true;
         }
       } else {
         for (let offset = segment.indexOf(query); offset !== -1;) {
@@ -167,54 +238,12 @@ export function findInMath(source, format, query, limit = Infinity, { ignoreCase
             continue;
           }
           hits.push({ start, end, formula });
-          if (hits.length >= limit) return;
+          if (hits.length >= limit) return true;
           offset = segment.indexOf(query, offset + query.length);
         }
       }
     }
-  }
-
-  function walk(nodes) {
-    let ensureMath = false;
-    for (const node of nodes) {
-      if (hits.length >= limit) return;
-      const { type, content, position } = node;
-      const env = typeof node.env === 'string' ? node.env : node.env?.content;
-      if (type === 'comment' || type === 'whitespace') continue;
-      const pending = ensureMath;
-      ensureMath = type === 'macro' && content === 'ensuremath';
-      if (type === 'verb' || type === 'verbatim' || literalEnvs.test(env ?? '')) continue;
-      if (!Array.isArray(content)) continue;
-      if (position && (mathNodes.has(type) || (type === 'environment' && mathEnvs.test(env ?? '')) ||
-          (type === 'group' && pending))) {
-        const first = content[0]?.position;
-        const last = content.at(-1)?.position;
-        if (!first || !last) continue;
-        const { start, end } = position;
-        matchFormula({ start: start.offset, end: end.offset, kind: type }, content,
-          [[first.start.offset, last.end.offset]], 0);
-      } else {
-        walk(content);
-      }
-    }
-  }
-
-  if (format === 'markdown') {
-    for (const region of markdownFormulas(source)) {
-      if (hits.length >= limit) break;
-      if (!region.parts.length) continue;
-      try {
-        const content = parseMathMinimal(mathSource(source, region));
-        matchFormula(region, content, region.parts, region.start);
-      } catch (error) {
-        if (error.name !== 'SyntaxError') throw error;
-        // A malformed formula must not hide matches in another formula.
-      }
-    }
-  } else if (format === 'latex') {
-    walk(parseMinimal(source).content);
-  } else {
-    throw new TypeError('Unsupported document format.');
-  }
+    return false;
+  });
   return hits;
 }
