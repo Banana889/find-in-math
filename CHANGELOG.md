@@ -2,7 +2,7 @@
 
 All notable changes to **Find in Math** are documented in this file.
 
-## [Unreleased]
+## [0.5.3]
 
 ### Added
 - **Math Only / Entire File** toggle button in the sidebar view title bar.
